@@ -180,6 +180,12 @@ def create_plan_endpoint(
     return PlanResponse(plan=plan, dispatched=dispatched, dispatch_status=dispatch_status)
 
 
+@app.get("/dashboard")
+def dashboard(identity: Annotated[Identity, Depends(current_identity)]) -> dict[str, object]:
+    """Aggregate counts for the dashboard overview."""
+    return store.dashboard_stats()
+
+
 @app.get("/audit")
 def list_audit(identity: Annotated[Identity, Depends(current_identity)]) -> list[dict[str, object]]:
     """Return audit records, newest first, keyed by plan_id."""

@@ -5,6 +5,7 @@ import { Routes, Route } from "react-router-dom";
 
 import AppLayout from "./components/AppLayout";
 import RequireAuth from "./components/RequireAuth";
+import DashboardPage from "./pages/DashboardPage";
 import PlanConsole from "./pages/PlanConsole";
 import AuditPage from "./pages/AuditPage";
 import HelpCenterPage from "./pages/HelpCenterPage";
@@ -23,6 +24,7 @@ export default function App() {
           </RequireAuth>
         }
       >
+        <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/" element={<PlanConsole />} />
         <Route path="/audit" element={<AuditPage />} />
         <Route path="/profile" element={<ProfilePage />} />

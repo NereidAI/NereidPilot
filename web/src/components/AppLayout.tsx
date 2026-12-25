@@ -38,6 +38,7 @@ const SIDER_WIDTH = 256;
 const SIDER_COLLAPSED_WIDTH = 80;
 
 const MENU_ITEMS = [
+  { key: "/dashboard", icon: <ThunderboltOutlined />, label: "Dashboard" },
   { key: "/", icon: <ThunderboltOutlined />, label: "Plan Console" },
   { key: "/audit", icon: <FileTextOutlined />, label: "Audit" },
   { key: "/profile", icon: <UserOutlined />, label: "Profile" },
@@ -46,6 +47,7 @@ const MENU_ITEMS = [
 ];
 
 const TITLES: Record<string, string> = {
+  "/dashboard": "Dashboard",
   "/": "Plan Console",
   "/audit": "Audit",
   "/profile": "Profile",

@@ -69,6 +69,19 @@ export async function fetchHealth(): Promise<{ status: string }> {
   return data;
 }
 
+export interface DashboardStats {
+  total_plans: number;
+  dispatched: number;
+  audit_records: number;
+  verdicts: Record<string, number>;
+}
+
+/** Dashboard aggregates (plan totals, verdict breakdown). */
+export async function fetchDashboard(): Promise<DashboardStats> {
+  const { data } = await api.get<DashboardStats>("/dashboard");
+  return data;
+}
+
 export interface MeResponse {
   sub: string;
   email: string | null;

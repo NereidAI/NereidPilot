@@ -96,11 +96,11 @@ class PostgresStore:
         """Aggregate counts for the dashboard (plans, verdicts, dispatch)."""
         with self._conn.cursor() as cur:
             cur.execute("SELECT count(*) FROM plans")
-            total = cur.fetchone()[0]
+            total = int(cur.fetchone()[0])  # type: ignore[index]
             cur.execute("SELECT count(*) FROM plans WHERE dispatched")
-            dispatched = cur.fetchone()[0]
+            dispatched = int(cur.fetchone()[0])  # type: ignore[index]
             cur.execute("SELECT count(*) FROM audit_records")
-            audits = cur.fetchone()[0]
+            audits = int(cur.fetchone()[0])  # type: ignore[index]
             cur.execute(
                 "SELECT sage_result, count(*) FROM plans GROUP BY sage_result ORDER BY sage_result"
             )
