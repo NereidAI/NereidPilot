@@ -3,50 +3,56 @@
 
 import { useMemo, useState } from "react";
 import { Card, Empty, Input, List, Typography } from "antd";
+import { useTranslation } from "react-i18next";
 
-import { HELP_DOCS } from "../help/docs";
+import { Markdown } from "../components/Markdown";
+import { HELP_IDS } from "../help/docs";
 
-/** Help center: searchable document list with Markdown rendering. */
+/** Help center: searchable, localized document list. */
 export default function HelpCenterPage() {
+  const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+
   const docs = useMemo(
     () =>
-      HELP_DOCS.filter(
-        (d) =>
+      HELP_IDS.filter(
+        (id) =>
           !query ||
-          d.title.toLowerCase().includes(query.toLowerCase()) ||
-          d.body.toLowerCase().includes(query.toLowerCase()),
+          t(`helpDocs.${id}.title`)
+            .toLowerCase()
+            .includes(query.toLowerCase()) ||
+          t(`helpDocs.${id}.body`)
+            .toLowerCase()
+            .includes(query.toLowerCase()),
       ),
-    [query],
+    [query, t],
   );
 
   return (
-    <Card title="Help Center">
+    <Card title={t("nav.help")}>
       <Input.Search
-        placeholder="Search help…"
+        placeholder={t("pages.help.searchPlaceholder")}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         style={{ marginBottom: 16 }}
       />
       {selected ? (
         <div>
-          <Typography.Title level={4}>{selected}</Typography.Title>
-          <pre style={{ whiteSpace: "pre-wrap" }}>
-            {HELP_DOCS.find((d) => d.id === selected)?.body}
-          </pre>
+          <Typography.Title level={4}>{t(`helpDocs.${selected}.title`)}</Typography.Title>
+          <Markdown>{t(`helpDocs.${selected}.body`)}</Markdown>
         </div>
       ) : docs.length ? (
         <List
-          dataSource={docs}
-          renderItem={(d) => (
-            <List.Item onClick={() => setSelected(d.id)}>
-              <List.Item.Meta title={d.title} description={d.id} />
+          dataSource={docs as unknown as string[]}
+          renderItem={(id) => (
+            <List.Item onClick={() => setSelected(id)}>
+              <List.Item.Meta title={t(`helpDocs.${id}.title`)} description={id} />
             </List.Item>
           )}
         />
       ) : (
-        <Empty description="No matching help" />
+        <Empty description={t("pages.help.noMatch")} />
       )}
     </Card>
   );

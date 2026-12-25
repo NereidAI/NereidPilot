@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { Button, Card, Col, Row, Typography } from "antd";
 import { SafetyOutlined } from "@ant-design/icons";
+import { useTranslation } from "react-i18next";
 
 import { useAuth } from "../store/auth";
 
@@ -11,19 +12,17 @@ import { useAuth } from "../store/auth";
 export default function LoginPage() {
   const { me } = useAuth();
   const [busy, setBusy] = useState(false);
+  const { t } = useTranslation();
 
   return (
     <Row justify="center" style={{ paddingTop: 96 }}>
       <Col span={8}>
         <Card>
-          <Typography.Title level={3}>Sign in to NereidPilot</Typography.Title>
-          <Typography.Paragraph type="secondary">
-            NereidSphere is the only login surface for the suite. Pilot
-            exchanges a single-use NS ticket for a local session.
-          </Typography.Paragraph>
+          <Typography.Title level={3}>{t("pages.login.title")}</Typography.Title>
+          <Typography.Paragraph type="secondary">{t("pages.login.body")}</Typography.Paragraph>
           {me ? (
             <Typography.Paragraph>
-              Signed in as {me.preferred_username ?? me.name} ({me.mode} mode).
+              {me.preferred_username ?? me.name} ({me.mode}).
             </Typography.Paragraph>
           ) : null}
           <Button
@@ -32,10 +31,10 @@ export default function LoginPage() {
             loading={busy}
             onClick={() => {
               setBusy(true);
-              window.location.href = "/auth/login";
+              window.location.href = "/api/auth/login";
             }}
           >
-            Sign in with NereidSphere
+            {t("pages.login.button")}
           </Button>
         </Card>
       </Col>

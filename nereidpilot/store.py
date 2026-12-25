@@ -28,6 +28,9 @@ class PlanStore(Protocol):
     def list_audit(self) -> list[AuditRecord]: ...
     def upsert_user(self, identity: Identity) -> None: ...
     def dashboard_stats(self) -> dict[str, object]: ...
+    def get_settings(self, sub: str) -> dict[str, object]: ...
+    def save_settings(self, sub: str, settings: dict[str, object]) -> None: ...
+    def update_profile(self, sub: str, name: str | None, username: str | None) -> None: ...
 
 
 class PostgresStore:
@@ -131,6 +134,33 @@ class PostgresStore:
             )
         self._conn.commit()
 
+    def get_settings(self, sub: str) -> dict[str, object]:
+        """Return stored settings for a user (empty dict if unset)."""
+        with self._conn.cursor() as cur:
+            cur.execute("SELECT settings FROM user_settings WHERE sub = %s", (sub,))
+            row = cur.fetchone()
+            return dict(row[0]) if row else {}
+
+    def save_settings(self, sub: str, settings: dict[str, object]) -> None:
+        """Persist (replace) the user's settings JSON."""
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO user_settings (sub, settings, updated_at) VALUES (%s, %s, now()) "
+                "ON CONFLICT (sub) DO UPDATE SET settings = EXCLUDED.settings, updated_at = now()",
+                (sub, json.dumps(settings)),
+            )
+        self._conn.commit()
+
+    def update_profile(self, sub: str, name: str | None, username: str | None) -> None:
+        """Edit local user name/username (email and roles stay server-owned)."""
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "UPDATE local_users SET name = %s, preferred_username = %s, updated_at = now() "
+                "WHERE sub = %s",
+                (name, username, sub),
+            )
+        self._conn.commit()
+
     def close(self) -> None:
         """Close the underlying connection."""
         self._conn.close()
@@ -143,9 +173,27 @@ class MemoryStore:
         self.plans: dict[str, Plan] = {}
         self.records: list[AuditRecord] = []
         self.users: dict[str, Identity] = {}
+        self.settings: dict[str, dict[str, object]] = {}
 
     def upsert_user(self, identity: Identity) -> None:
         self.users[identity.sub] = identity
+
+    def get_settings(self, sub: str) -> dict[str, object]:
+        return dict(self.settings.get(sub, {}))
+
+    def save_settings(self, sub: str, settings: dict[str, object]) -> None:
+        self.settings[sub] = dict(settings)
+
+    def update_profile(self, sub: str, name: str | None, username: str | None) -> None:
+        user = self.users.get(sub)
+        if user is not None:
+            self.users[sub] = Identity(
+                sub=user.sub,
+                email=user.email,
+                name=name,
+                preferred_username=username,
+                roles=user.roles,
+            )
 
     def dashboard_stats(self) -> dict[str, object]:
         verdicts: dict[str, int] = {}

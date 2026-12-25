@@ -25,14 +25,22 @@ def draft_steps(intent: str) -> list[PlanStep]:
     for an action, and always carry ``confirmation_required``.
     """
     text = intent.lower()
-    if "invoke" in text or "turn on" in text or "switch" in text or "set " in text:
+    if (
+        "invoke" in text
+        or "turn on" in text
+        or "switch" in text
+        or "set " in text
+        or "调用" in text
+        or "开启" in text
+        or "打开" in text
+    ):
         return [
             step_for("list_devices", {}, 1),
             step_for("invoke_device", {"device_id": "unknown", "function": "unknown"}, 2),
         ]
-    if "function" in text:
+    if "function" in text or "功能" in text:
         return [step_for("get_device_functions", {"device_id": "unknown"}, 1)]
-    if "list" in text or "device" in text:
+    if "list" in text or "device" in text or "列出" in text or "设备" in text:
         return [step_for("list_devices", {}, 1)]
     return [step_for("describe_fleet", {}, 1)]
 

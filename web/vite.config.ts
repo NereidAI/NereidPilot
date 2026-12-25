@@ -34,11 +34,13 @@ export default defineConfig({
   server: {
     host: "0.0.0.0",
     port: 5173,
+    // API under /api only, so SPA routes (/dashboard, /audit, ...) are
+    // not proxied. The rewrite strips the prefix on the backend.
     proxy: {
-      "/plans": { target: "http://127.0.0.1:8000" },
-      "/audit": { target: "http://127.0.0.1:8000" },
-      "/health": { target: "http://127.0.0.1:8000" },
-      "/auth": { target: "http://127.0.0.1:8000" },
+      "/api": {
+        target: "http://127.0.0.1:8000",
+        rewrite: (path) => path.replace(/^\/api/, ""),
+      },
     },
   },
 });

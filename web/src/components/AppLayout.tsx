@@ -15,6 +15,7 @@ import {
   Dropdown,
   Layout as AntLayout,
   Menu,
+  Select,
   Space,
   Tooltip,
   Typography,
@@ -28,7 +29,9 @@ import {
   ThunderboltOutlined,
   UserOutlined,
 } from "@ant-design/icons";
+import { useTranslation } from "react-i18next";
 
+import HelpDrawer from "./HelpDrawer";
 import { useAuth } from "../store/auth";
 import { footerVersion } from "../utils/version";
 
@@ -37,33 +40,39 @@ const { Sider, Header, Content } = AntLayout;
 const SIDER_WIDTH = 256;
 const SIDER_COLLAPSED_WIDTH = 80;
 
-const MENU_ITEMS = [
-  { key: "/dashboard", icon: <ThunderboltOutlined />, label: "Dashboard" },
-  { key: "/", icon: <ThunderboltOutlined />, label: "Plan Console" },
-  { key: "/audit", icon: <FileTextOutlined />, label: "Audit" },
-  { key: "/profile", icon: <UserOutlined />, label: "Profile" },
-  { key: "/settings", icon: <SettingOutlined />, label: "Settings" },
-  { key: "/help", icon: <QuestionCircleOutlined />, label: "Help" },
+const languageOptions = [
+  { value: "en", label: "English" },
+  { value: "zh", label: "中文" },
 ];
-
-const TITLES: Record<string, string> = {
-  "/dashboard": "Dashboard",
-  "/": "Plan Console",
-  "/audit": "Audit",
-  "/profile": "Profile",
-  "/settings": "Settings",
-  "/help": "Help Center",
-};
 
 export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const { me, load } = useAuth();
+  const { t, i18n } = useTranslation();
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const menuItems = [
+    { key: "/dashboard", icon: <ThunderboltOutlined />, label: t("nav.dashboard") },
+    { key: "/", icon: <ThunderboltOutlined />, label: t("nav.plans") },
+    { key: "/audit", icon: <FileTextOutlined />, label: t("nav.audit") },
+    { key: "/profile", icon: <UserOutlined />, label: t("nav.profile") },
+    { key: "/settings", icon: <SettingOutlined />, label: t("nav.settings") },
+    { key: "/help", icon: <QuestionCircleOutlined />, label: t("nav.help") },
+  ];
+
+  const titleKey: Record<string, string> = {
+    "/dashboard": "nav.dashboard",
+    "/": "nav.plans",
+    "/audit": "nav.audit",
+    "/profile": "nav.profile",
+    "/settings": "nav.settings",
+    "/help": "nav.help",
+  };
 
   return (
     <AntLayout style={{ minHeight: "100vh" }}>
@@ -71,7 +80,17 @@ export default function AppLayout() {
         width={SIDER_WIDTH}
         collapsedWidth={SIDER_COLLAPSED_WIDTH}
         collapsed={collapsed}
-        style={{ display: "flex", flexDirection: "column", height: "100vh", background: "#fff" }}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          height: "100vh",
+          background: "#fff",
+          position: "fixed",
+          inset: 0,
+          right: "auto",
+          zIndex: 100,
+          transition: "width 0.2s",
+        }}
       >
         <div
           style={{
@@ -93,7 +112,7 @@ export default function AppLayout() {
             theme="light"
             selectedKeys={[location.pathname]}
             inlineCollapsed={collapsed}
-            items={MENU_ITEMS}
+            items={menuItems}
             onClick={({ key }) => navigate(key)}
             style={{ borderRight: "none", marginTop: 8 }}
           />
@@ -108,7 +127,7 @@ export default function AppLayout() {
             textAlign: collapsed ? "center" : "left",
           }}
         >
-          {!collapsed && <span>Version: </span>}
+          {!collapsed && <span>{t("common.version")}: </span>}
           <Typography.Text type="secondary" ellipsis>
             {footerVersion(import.meta.env.VITE_APP_VERSION)}
           </Typography.Text>
@@ -140,29 +159,40 @@ export default function AppLayout() {
               type="text"
               icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
               onClick={() => setCollapsed(!collapsed)}
-              aria-label={collapsed ? "Expand" : "Collapse"}
+              aria-label={collapsed ? t("common.expand") : t("common.collapse")}
               style={{ fontSize: 16 }}
             />
             <Breadcrumb
               items={[
                 { title: "NereidPilot" },
-                { title: TITLES[location.pathname] ?? location.pathname },
+                { title: t(titleKey[location.pathname] ?? "nav.plans") },
               ]}
             />
           </Space>
           <Space size="middle">
-            <Tooltip title="Help">
-              <Button type="text" icon={<QuestionCircleOutlined />} onClick={() => navigate("/help")} />
+            <Tooltip title={t("nav.help")}>
+              <Button
+                type="text"
+                icon={<QuestionCircleOutlined />}
+                onClick={() => navigate("/help")}
+              />
             </Tooltip>
+            <Select
+              value={i18n.language?.startsWith("zh") ? "zh" : "en"}
+              onChange={(value) => void i18n.changeLanguage(value)}
+              options={languageOptions}
+              size="small"
+              style={{ width: 100 }}
+            />
             <Dropdown
               menu={{
                 items: [
-                  { key: "/profile", label: "Profile" },
-                  { key: "/settings", label: "Settings" },
-                  { key: "signout", label: "Sign out" },
+                  { key: "/profile", label: t("nav.profile") },
+                  { key: "/settings", label: t("nav.settings") },
+                  { key: "signout", label: t("nav.signOut") },
                 ],
                 onClick: ({ key }) => {
-                  if (key === "signout") window.location.href = "/auth/logout";
+                  if (key === "signout") window.location.href = "/api/auth/logout";
                   else navigate(key);
                 },
               }}
@@ -178,6 +208,7 @@ export default function AppLayout() {
         <Content style={{ padding: 24, background: "#f5f5f5" }}>
           <Outlet />
         </Content>
+        <HelpDrawer />
       </AntLayout>
     </AntLayout>
   );

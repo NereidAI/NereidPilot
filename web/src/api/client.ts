@@ -4,7 +4,7 @@
 import axios from "axios";
 
 /** Shared HTTP client for the Pilot API (proxied to :8000 in dev). */
-export const api = axios.create({ baseURL: "/" });
+export const api = axios.create({ baseURL: "/api" });
 
 export interface PlanStep {
   step_id: string;
@@ -94,5 +94,26 @@ export interface MeResponse {
 /** Current session identity; throws on 401 (unauthenticated). */
 export async function fetchMe(): Promise<MeResponse> {
   const { data } = await api.get<MeResponse>("/auth/me");
+  return data;
+}
+
+/** Persisted user settings. */
+export async function fetchSettings(): Promise<Record<string, unknown>> {
+  const { data } = await api.get<Record<string, unknown>>("/settings");
+  return data;
+}
+
+/** Save user settings (language, UI preferences). */
+export async function saveSettings(settings: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { data } = await api.put<Record<string, unknown>>("/settings", settings);
+  return data;
+}
+
+/** Edit local user name/username. */
+export async function updateProfile(update: {
+  name?: string | null;
+  preferred_username?: string | null;
+}): Promise<unknown> {
+  const { data } = await api.patch("/profile", update);
   return data;
 }

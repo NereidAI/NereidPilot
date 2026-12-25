@@ -46,11 +46,12 @@ SESSION_SECRET = os.environ.get("PILOT_SESSION_SECRET", "dev-only-change-me")
 def current_identity(request: Request) -> Identity:
     """Resolve the session identity; 401 when SSO mode requires one."""
     if sso.mode == "local":
+        # Break-glass local administrator (same account as the suite).
         return Identity(
-            sub="local-dev",
-            email="dev@localhost",
-            name="Local Dev",
-            preferred_username="dev",
+            sub="admin",
+            email="admin@nereidai.local",
+            name="Admin",
+            preferred_username="admin",
             roles=["admin"],
         )
     identity = read_session(SESSION_SECRET, request.cookies.get(SESSION_COOKIE))
@@ -178,6 +179,37 @@ def create_plan_endpoint(
         )
     )
     return PlanResponse(plan=plan, dispatched=dispatched, dispatch_status=dispatch_status)
+
+
+@app.get("/settings")
+def get_settings(identity: Annotated[Identity, Depends(current_identity)]) -> dict[str, object]:
+    """Return the caller's persisted settings."""
+    return store.get_settings(identity.sub)
+
+
+@app.put("/settings")
+def put_settings(
+    settings: dict[str, object], identity: Annotated[Identity, Depends(current_identity)]
+) -> dict[str, object]:
+    """Persist the caller's settings (language, UI preferences)."""
+    store.save_settings(identity.sub, settings)
+    return store.get_settings(identity.sub)
+
+
+class ProfileUpdate(BaseModel):
+    """Editable profile fields; email and roles stay server-owned."""
+
+    name: str | None = None
+    preferred_username: str | None = None
+
+
+@app.patch("/profile")
+def patch_profile(
+    update: ProfileUpdate, identity: Annotated[Identity, Depends(current_identity)]
+) -> dict[str, object]:
+    """Edit local user name/username, persisted in PostgreSQL."""
+    store.update_profile(identity.sub, update.name, update.preferred_username)
+    return {"sub": identity.sub, "name": update.name, "preferred_username": update.preferred_username}
 
 
 @app.get("/dashboard")
