@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "tools": [
+    {
+      "name": "describe_fleet",
+      "read_only": true,
+      "description": "Describe the fleet: device counts by type and location.",
+      "parameters": {}
+    },
+    {
+      "name": "list_devices",
+      "read_only": true,
+      "description": "List devices, optionally filtered by device_type and location.",
+      "parameters": {
+        "device_type": { "type": "string" },
+        "location": { "type": "string" }
+      }
+    },
+    {
+      "name": "get_device_functions",
+      "read_only": true,
+      "description": "Get functions for a device.",
+      "parameters": {
+        "device_id": { "type": "string" }
+      }
+    },
+    {
+      "name": "invoke_device",
+      "read_only": false,
+      "description": "Invoke a device function. Physical write: requires confirmation token and local Sage re-evaluation.",
+      "parameters": {
+        "device_id": { "type": "string" },
+        "function": { "type": "string" },
+        "params": { "type": "object" }
+      }
+    }
+  ]
+}

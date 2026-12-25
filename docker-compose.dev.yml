@@ -1,0 +1,18 @@
+# Copyright (C) 2026 NereidAI
+# SPDX-License-Identifier: Apache-2.0
+# Local PostgreSQL for development. In the cluster this is replaced by
+# CloudNativePG; the app only ever sees DATABASE_URL.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: nereidpilot
+      POSTGRES_PASSWORD: nereidpilot
+      POSTGRES_DB: nereidpilot
+    ports:
+      - "5432:5432"
+    volumes:
+      - pilot-pgdata:/var/lib/postgresql/data
+
+volumes:
+  pilot-pgdata:

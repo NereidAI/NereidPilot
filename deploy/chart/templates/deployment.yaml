@@ -1,0 +1,32 @@
+# Copyright (C) 2026 NereidAI
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app: nereidpilot
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: nereidpilot
+  template:
+    metadata:
+      labels:
+        app: nereidpilot
+    spec:
+      containers:
+        - name: nereidpilot
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          ports:
+            - containerPort: 8000
+          env:
+            - name: NEREIDPILOT_PREDICTORS
+              value: {{ .Values.predictors | quote }}
+            - name: DATABASE_URL
+              value: {{ .Values.database.url | quote }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000

@@ -1,0 +1,26 @@
+# Copyright (C) 2026 NereidAI
+# SPDX-License-Identifier: Apache-2.0
+# Site-specific values (OIDC secrets, predictor list) go in an operator
+# -f file, never committed here. Image coordinates stay public.
+replicaCount: 1
+
+image:
+  repository: ghcr.io/nereidai/nereidpilot
+  tag: ""
+
+service:
+  type: ClusterIP
+  port: 8000
+
+# OIDC client registration for the suite identity plane (Keycloak realm nereidai).
+oidc:
+  clientId: nereidpilot
+  issuerUrl: ""
+
+# Predictor list (JSON); empty = deterministic planning, no model call.
+predictors: ""
+
+# PostgreSQL (CloudNativePG in the cluster). Operator supplies the real
+# URL via an untracked -f file; never commit credentials here.
+database:
+  url: ""

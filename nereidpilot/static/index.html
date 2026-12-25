@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<!-- Copyright (C) 2026 NereidAI; SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NereidPilot — Plan Console</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #1e293b; --panel-2: #334155; --text: #e2e8f0;
+    --muted: #94a3b8; --line: #334155; --accent: #38bdf8; --ok: #22c55e;
+    --warn: #f59e0b; --bad: #ef4444; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  header { padding: 1.25rem 2rem; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 1rem; }
+  header h1 { font-size: 1.25rem; margin: 0; }
+  header .sub { color: var(--muted); font-size: .85rem; }
+  .pill { padding: .15rem .6rem; border-radius: 999px; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .pill.ok { background: #14532d; color: #4ade80; }
+  .pill.warn { background: #451a03; color: #fbbf24; }
+  .pill.bad { background: #450a0a; color: #f87171; }
+  main { max-width: 1100px; margin: 0 auto; padding: 1.5rem 2rem 3rem; display: grid; gap: 1.25rem; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.25rem 1.5rem; }
+  h2 { margin: 0 0 1rem; font-size: 1rem; }
+  label { display: block; margin-bottom: .75rem; font-size: .9rem; color: var(--muted); }
+  textarea, input { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: .6rem .75rem; font: inherit; }
+  textarea:focus, input:focus { outline: 2px solid var(--accent); }
+  .row { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+  button { background: var(--accent); color: #082f49; border: 0; border-radius: 8px; padding: .55rem 1.1rem; font-weight: 600; cursor: pointer; }
+  button.secondary { background: var(--panel-2); color: var(--text); }
+  .chips { display: flex; gap: .5rem; flex-wrap: wrap; }
+  .chip { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: .3rem .8rem; font-size: .85rem; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  .mono { font-family: ui-monospace, monospace; font-size: .85rem; }
+  .muted { color: var(--muted); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; overflow: auto; max-height: 320px; }
+  .kv { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+  .kv div { font-size: .9rem; }
+  .kv span { display: block; color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>NereidPilot</h1><div class="sub">Cloud intent planning — Plans, not commands</div></div>
+  <span style="margin-left:auto" class="pill ok" id="health">● checking…</span>
+</header>
+<main>
+  <section>
+    <h2>New intent</h2>
+    <form id="plan-form">
+      <label>Intent
+        <textarea id="intent" rows="3">List devices in the warehouse</textarea>
+      </label>
+      <div class="row">
+        <label style="flex:1; margin:0">Confirmation token <span class="muted">(write steps only)</span>
+          <input id="token" type="text" placeholder="optional">
+        </label>
+        <button type="submit">Create Plan →</button>
+      </div>
+    </form>
+    <div class="chips" style="margin-top:1rem">
+      <span class="chip" data-intent="List devices in the warehouse">List devices</span>
+      <span class="chip" data-intent="Show me the fleet">Fleet overview</span>
+      <span class="chip" data-intent="Get device functions for the pump">Device functions</span>
+      <span class="chip" data-intent="Invoke the pump">Invoke (write)</span>
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section id="plan-section" hidden>
+      <h2>Plan result</h2>
+      <div class="kv" id="verdict"></div>
+      <table id="steps"></table>
+      <details style="margin-top:1rem"><summary class="muted">Raw JSON</summary><pre id="raw"></pre></details>
+    </section>
+    <section>
+      <h2>Audit <span class="muted">(by plan_id)</span></h2>
+      <div class="row"><button class="secondary" id="audit-btn">Refresh</button><span class="muted" id="audit-count"></span></div>
+      <table id="audit-table"></table>
+    </section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function loadHealth() {
+  try { await fetch('/health'); $('health').textContent = '● online'; $('health').className = 'pill ok'; }
+  catch { $('health').textContent = '● offline'; $('health').className = 'pill bad'; }
+}
+
+async function loadAudit() {
+  const res = await fetch('/audit'); const rows = await res.json();
+  $('audit-count').textContent = rows.length + ' record(s)';
+  $('audit-table').innerHTML = '<tr><th>plan_id</th><th>decision</th><th>device</th><th>result</th></tr>' +
+    rows.map(r => `<tr><td class="mono">${esc(r.plan_id)}</td><td class="mono">${esc(r.decision_id)} v${esc(r.decision_version)}</td><td>${esc(r.device_id ?? '—')}</td><td>${esc(r.result)}</td></tr>`).join('');
+}
+
+document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => { $('intent').value = c.dataset.intent; }));
+
+$('plan-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const res = await fetch('/plans', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ intent: $('intent').value, confirmation_token: $('token').value || null }),
+  });
+  const data = await res.json();
+  const ev = data.plan?.sage_evaluation ?? {};
+  const verdictCls = ev.result === 'allow' ? 'ok' : ev.result === 'confirm_required' ? 'warn' : 'bad';
+  $('plan-section').hidden = false;
+  $('verdict').innerHTML = `
+    <div><span>Sage verdict</span><span class="pill ${verdictCls}">${esc(ev.result ?? 'error')}</span></div>
+    <div><span>Decision</span><span class="mono">${esc(ev.decision_id)} v${esc(ev.version)}</span></div>
+    <div><span>Dispatch</span>${data.dispatched ? `<span class="pill ok">${esc(data.dispatch_status)}</span>` : '<span class="pill warn">held</span>'}</div>
+    <div><span>Plan ID</span><span class="mono">${esc(data.plan?.plan_id)}</span></div>`;
+  $('steps').innerHTML = '<tr><th>step</th><th>tool</th><th>args</th><th>read-only</th><th>confirm</th></tr>' +
+    (data.plan?.steps ?? []).map(s => `<tr><td class="mono">${esc(s.step_id)}</td><td class="mono">${esc(s.tool)}</td><td class="mono">${esc(JSON.stringify(s.args))}</td><td>${s.read_only ? 'yes' : 'no'}</td><td>${s.confirmation_required ? 'yes' : '—'}</td></tr>`).join('');
+  $('raw').textContent = JSON.stringify(data, null, 2);
+  loadAudit();
+});
+$('audit-btn').addEventListener('click', loadAudit);
+loadHealth(); loadAudit();
+</script>
+</body>
+</html>
