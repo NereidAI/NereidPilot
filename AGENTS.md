@@ -1,8 +1,11 @@
 # AGENTS.md — NereidPilot
 
-Read the NereidAI root treaty first (read-only, never edit it from here):
+## Mandatory reading (in order)
 
-- `../NereidOverview/docs/treaty/AGENTS.treaty.nereidai-root.md`
+1. NereidAI root treaty — follow it fully:
+   local : `../NereidOverview/docs/treaty/AGENTS.treaty.nereidai-root.md`
+   online: https://raw.githubusercontent.com/NereidAI/NereidOverview/main/docs/treaty/AGENTS.treaty.nereidai-root.md
+   (read-only; never edit it from here)
 
 This file holds only NereidPilot-specific rules. The design lives in
 [`docs/design.md`](docs/design.md); the shared execution contract lives
