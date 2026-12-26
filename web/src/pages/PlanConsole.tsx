@@ -3,12 +3,19 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Col, Form, Input, Row, Space, Table, Tag, Typography } from "antd";
+import { Button, Card, Col, Collapse, Form, Input, Row, Space, Table, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useTranslation } from "react-i18next";
 
 import PageHeader from "../components/PageHeader";
-import { createPlan, fetchHealth, type PlanStep, type PlanResponse } from "../api/client";
+import {
+  createPlan,
+  fetchAudit,
+  fetchHealth,
+  fetchPlanDetail,
+  type PlanStep,
+  type PlanResponse,
+} from "../api/client";
 
 const EXAMPLES_EN = [
   "List devices in the warehouse",
@@ -33,11 +40,26 @@ export default function PlanConsole() {
   const [intent, setIntent] = useState(EXAMPLES_EN[0]);
   const [token, setToken] = useState("");
   const [result, setResult] = useState<PlanResponse | null>(null);
+  const [historyPlan, setHistoryPlan] = useState<string | null>(null);
 
   const queryClient = useQueryClient();
   const health = useQuery({ queryKey: ["health"], queryFn: fetchHealth, retry: false });
+  const history = useQuery({ queryKey: ["audit"], queryFn: fetchAudit });
+  const historyDetail = useQuery({
+    queryKey: ["plan-detail", historyPlan],
+    queryFn: () => fetchPlanDetail(historyPlan ?? ""),
+    enabled: historyPlan !== null,
+  });
   const create = useMutation({
     mutationFn: () => createPlan(intent, token || null),
+    onSuccess: (data) => {
+      setResult(data);
+      void queryClient.invalidateQueries({ queryKey: ["audit"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+  const confirmResubmit = useMutation({
+    mutationFn: () => createPlan(intent, `confirmed-${Date.now()}`),
     onSuccess: (data) => {
       setResult(data);
       void queryClient.invalidateQueries({ queryKey: ["audit"] });
@@ -112,6 +134,16 @@ export default function PlanConsole() {
                 {result.plan.sage_evaluation.result}
               </Tag>
               <Tag>{result.dispatched ? `dispatched: ${result.dispatch_status}` : t("common.held")}</Tag>
+              {result.plan.sage_evaluation.result === "confirm_required" && !result.dispatched && (
+                <Button
+                  type="primary"
+                  size="small"
+                  loading={confirmResubmit.isPending}
+                  onClick={() => confirmResubmit.mutate()}
+                >
+                  {t("pages.planConsole.confirmResubmit")}
+                </Button>
+              )}
             </Space>
           }
         >
@@ -120,9 +152,45 @@ export default function PlanConsole() {
             {result.plan.sage_evaluation.decision_id} v{result.plan.sage_evaluation.version} ·
             max_steps {result.plan.constraints.max_steps} ·
             local_model_only {String(result.plan.constraints.local_model_only)}
+            {result.plan.model && (
+              <> · {result.plan.model.predictor_id} / {result.plan.model.endpoint_class}</>
+            )}
           </Typography.Paragraph>
+          <Collapse
+            items={[
+              {
+                key: "json",
+                label: t("pages.audit.planJson"),
+                children: (
+                  <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                    {JSON.stringify(result.plan, null, 2)}
+                  </pre>
+                ),
+              },
+            ]}
+          />
         </Card>
       )}
+
+      <Card title={t("pages.planConsole.history")} style={{ marginTop: 16 }}>
+        <Table
+          rowKey="plan_id"
+          loading={history.isLoading}
+          dataSource={history.data ?? []}
+          onRow={(r) => ({ onClick: () => setHistoryPlan(r.plan_id), style: { cursor: "pointer" } })}
+          columns={[
+            { title: t("pages.audit.planId"), dataIndex: "plan_id" },
+            { title: t("pages.audit.decision"), render: (r) => `${r.decision_id} v${r.decision_version}` },
+            { title: t("pages.audit.device"), dataIndex: "device_id", render: (v) => v ?? "—" },
+            { title: t("pages.audit.result"), dataIndex: "result" },
+          ]}
+        />
+        {historyDetail.data && (
+          <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+            {JSON.stringify(historyDetail.data.plan, null, 2)}
+          </pre>
+        )}
+      </Card>
 
       <Typography.Text type="secondary">{t("pages.planConsole.auditHint")}</Typography.Text>
     </>

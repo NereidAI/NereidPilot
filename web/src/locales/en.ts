@@ -90,6 +90,8 @@ export default {
       write: "write",
       auditHint: "Full trail under the Audit menu item.",
       examples: "Examples (click to fill):",
+      confirmResubmit: "Confirm & resubmit",
+      history: "Recent plans (click a row for full Plan JSON)",
     },
     audit: {
       planId: "Plan ID",

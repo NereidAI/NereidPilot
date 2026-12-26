@@ -89,6 +89,8 @@ export default {
       write: "写",
       auditHint: "完整轨迹见「审计」菜单。",
       examples: "示例（点击填入）：",
+      confirmResubmit: "确认并重新提交",
+      history: "最近的 Plan（点击行查看完整 Plan JSON）",
     },
     audit: {
       planId: "Plan ID",
