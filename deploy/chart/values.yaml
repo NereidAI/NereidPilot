@@ -23,10 +23,13 @@ sso:
   sessionSecret: ""
   callbackPath: "/auth/ns-callback"
 
-# NereidSage cloud gate. Empty base_url or decision_id = deterministic
-# fake (dev/tests only); production must set both.
+# NereidSage cloud gate. baseUrl defaults to the in-cluster service
+# DNS for the standalone cloud instance (same namespace); override
+# only when Sage lives elsewhere. Empty decision_id = deterministic
+# fake (dev/tests only); production must set it.
 sage:
   baseUrl: ""
+  serviceName: "nereidsage-cloud"
   decisionId: ""
 
 # NereidLink northbound. baseUrl defaults to the in-cluster service
