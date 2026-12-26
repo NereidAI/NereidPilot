@@ -63,6 +63,20 @@ export async function fetchAudit(): Promise<AuditRecord[]> {
   return data;
 }
 
+export interface PlanDetail {
+  plan: Record<string, unknown>;
+  intent: string;
+  sage_result: string;
+  dispatched: boolean;
+  audit: AuditRecord | null;
+}
+
+/** Fetch one Plan's full detail plus its audit record, by plan_id. */
+export async function fetchPlanDetail(planId: string): Promise<PlanDetail> {
+  const { data } = await api.get<PlanDetail>(`/plans/${encodeURIComponent(planId)}`);
+  return data;
+}
+
 /** Liveness probe. */
 export async function fetchHealth(): Promise<{ status: string }> {
   const { data } = await api.get<{ status: string }>("/health");
@@ -106,6 +120,18 @@ export async function fetchSettings(): Promise<Record<string, unknown>> {
 /** Save user settings (language, UI preferences). */
 export async function saveSettings(settings: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { data } = await api.put<Record<string, unknown>>("/settings", settings);
+  return data;
+}
+
+/** Test a predictor endpoint (OpenAI-compatible chat ping). */
+export async function testPredictor(input: {
+  base_url: string;
+  model: string;
+  protocol?: string;
+  api_key?: string | null;
+  timeout_seconds?: number;
+}): Promise<{ ok: boolean; model: string; latency_ms: number; error?: string }> {
+  const { data } = await api.post("/predictors/test", input);
   return data;
 }
 

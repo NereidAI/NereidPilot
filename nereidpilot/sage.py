@@ -12,6 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol
 
+import httpx
+
 if TYPE_CHECKING:
     from .plan import Plan
 
@@ -40,7 +42,53 @@ class SageEvaluation:
 class SageClient(Protocol):
     """Evaluates a Plan before dispatch; never dispatches itself."""
 
-    def evaluate(self, plan: Plan) -> SageEvaluation: ...
+    def evaluate(self, plan: Plan, confirmed: bool = False) -> SageEvaluation: ...
+
+
+class HttpSageClient:
+    """HTTP Sage client: POST ``/api/v1/sage/decisions/{id}/evaluate``.
+
+    The decision (id + version) is pre-provisioned by NereidSage; the
+    verdict lives in ``output`` and must carry ``result`` in
+    ``allow | deny | confirm_required``. A verdict without ``result``
+    fails closed (raises) — never treated as allow. ``client`` is
+    injectable for tests (httpx MockTransport).
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        decision_id: str,
+        client: httpx.Client | None = None,
+    ) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._decision_id = decision_id
+        self._client = client or httpx.Client(timeout=30.0)
+
+    def evaluate(self, plan: Plan, confirmed: bool = False) -> SageEvaluation:
+        response = self._client.post(
+            f"{self._base_url}/api/v1/sage/decisions/{self._decision_id}/evaluate",
+            json={
+                "input": {**plan.model_dump(exclude_none=True), "confirmed": confirmed},
+                "dry_run": False,
+                "trace": True,
+            },
+        )
+        response.raise_for_status()
+        data = response.json()
+        output = data.get("output") or {}
+        if not isinstance(output, dict) or output.get("result") not in (
+            "allow",
+            "deny",
+            "confirm_required",
+        ):
+            raise ValueError(f"sage decision {self._decision_id} returned no verdict")
+        return SageEvaluation(
+            decision_id=str(data.get("id", self._decision_id)),
+            version=int(data.get("version", 0)),
+            result=output["result"],
+            trace_ref=str(output.get("trace_ref", "")),
+        )
 
 
 class FakeSageClient:
@@ -54,11 +102,11 @@ class FakeSageClient:
         self.version = version
         self._counter = 0
 
-    def evaluate(self, plan: Plan) -> SageEvaluation:
+    def evaluate(self, plan: Plan, confirmed: bool = False) -> SageEvaluation:
         self._counter += 1
         if plan.constraints.max_steps > 3:
             result: Result = "deny"
-        elif any(not step.read_only for step in plan.steps):
+        elif any(not step.read_only for step in plan.steps) and not confirmed:
             result = "confirm_required"
         else:
             result = "allow"

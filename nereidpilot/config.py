@@ -25,6 +25,7 @@ class Predictor:
     tool_calling: bool = True
     timeout_seconds: float = 30.0
     max_steps: int = 3
+    api_key: str = ""
 
 
 def load_predictors(env: dict[str, str] | None = None) -> list[Predictor]:
@@ -46,6 +47,7 @@ def load_predictors(env: dict[str, str] | None = None) -> list[Predictor]:
             tool_calling=item.get("tool_calling", True),
             timeout_seconds=float(item.get("timeout_seconds", 30.0)),
             max_steps=int(item.get("max_steps", 3)),
+            api_key=str(item.get("api_key", "")),
         )
         for item in data
     ]

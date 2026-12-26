@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Local PostgreSQL for development. In the cluster this is replaced by
 # CloudNativePG; the app only ever sees DATABASE_URL.
+name: nereidpilot
 services:
   postgres:
     image: postgres:17-alpine

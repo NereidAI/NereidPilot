@@ -1,0 +1,26 @@
+# Copyright (C) 2026 NereidAI
+# SPDX-License-Identifier: Apache-2.0
+# Explicit migration: runs `python -m nereidpilot.migrate up` before the
+# Deployment (pre-install / pre-upgrade hook). Pilot never auto-migrates
+# at startup; the Job must succeed before the service rolls.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-migrate
+  labels:
+    app: nereidpilot
+  annotations:
+    "helm.sh/hook": pre-install
+    "helm.sh/hook-delete-policy": hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          command: ["python", "-m", "nereidpilot.migrate", "up"]
+          env:
+            - name: DATABASE_URL
+              value: {{ .Values.database.url | quote }}

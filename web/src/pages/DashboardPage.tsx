@@ -7,10 +7,11 @@ import { useTranslation } from "react-i18next";
 
 import PageHeader from "../components/PageHeader";
 import { fetchAudit, fetchDashboard, fetchHealth } from "../api/client";
+import { formatTimestamp } from "../utils/formatTime";
 
 /** Overview: plan totals, Sage verdict breakdown, recent audit. */
 export default function DashboardPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const health = useQuery({ queryKey: ["health"], queryFn: fetchHealth, retry: false });
   const stats = useQuery({ queryKey: ["dashboard"], queryFn: fetchDashboard });
   const audit = useQuery({ queryKey: ["audit"], queryFn: fetchAudit });
@@ -56,7 +57,11 @@ export default function DashboardPage() {
             { title: t("pages.audit.planId"), dataIndex: "plan_id" },
             { title: t("pages.audit.decision"), render: (r) => `${r.decision_id} v${r.decision_version}` },
             { title: t("pages.audit.result"), dataIndex: "result" },
-            { title: t("pages.audit.timestamp"), dataIndex: "timestamp" },
+            {
+              title: t("pages.audit.timestamp"),
+              dataIndex: "timestamp",
+              render: (v: string) => formatTimestamp(v, i18n.language ?? "en"),
+            },
           ]}
         />
       </Card>

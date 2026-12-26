@@ -57,8 +57,8 @@ export default function AppLayout() {
   }, [load]);
 
   const menuItems = [
-    { key: "/dashboard", icon: <ThunderboltOutlined />, label: t("nav.dashboard") },
-    { key: "/", icon: <ThunderboltOutlined />, label: t("nav.plans") },
+    { key: "/", icon: <ThunderboltOutlined />, label: t("nav.dashboard") },
+    { key: "/plans", icon: <ThunderboltOutlined />, label: t("nav.plans") },
     { key: "/audit", icon: <FileTextOutlined />, label: t("nav.audit") },
     { key: "/profile", icon: <UserOutlined />, label: t("nav.profile") },
     { key: "/settings", icon: <SettingOutlined />, label: t("nav.settings") },
@@ -66,8 +66,9 @@ export default function AppLayout() {
   ];
 
   const titleKey: Record<string, string> = {
+    "/": "nav.dashboard",
     "/dashboard": "nav.dashboard",
-    "/": "nav.plans",
+    "/plans": "nav.plans",
     "/audit": "nav.audit",
     "/profile": "nav.profile",
     "/settings": "nav.settings",

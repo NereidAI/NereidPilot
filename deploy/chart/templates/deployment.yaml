@@ -1,5 +1,8 @@
 # Copyright (C) 2026 NereidAI
 # SPDX-License-Identifier: Apache-2.0
+{{- if and (eq .Values.sso.mode "ns") (not .Values.sso.nsBaseUrl) }}
+{{- required "sso.nsBaseUrl is required when sso.mode is \"ns\"" .Values.sso.nsBaseUrl | fail }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,11 +25,51 @@ spec:
           ports:
             - containerPort: 8000
           env:
+            - name: PILOT_VERSION
+              value: {{ .Chart.AppVersion | quote }}
+            - name: SSO_MODE
+              value: {{ .Values.sso.mode | quote }}
+            - name: NS_BASE_URL
+              value: {{ .Values.sso.nsBaseUrl | quote }}
+            - name: NS_CLIENT_ID
+              value: {{ .Values.sso.clientId | quote }}
+            - name: SSO_CALLBACK_PATH
+              value: {{ .Values.sso.callbackPath | quote }}
             - name: NEREIDPILOT_PREDICTORS
               value: {{ .Values.predictors | quote }}
             - name: DATABASE_URL
               value: {{ .Values.database.url | quote }}
+            - name: SAGE_BASE_URL
+              value: {{ .Values.sage.baseUrl | quote }}
+            - name: SAGE_DECISION_ID
+              value: {{ .Values.sage.decisionId | quote }}
+            - name: LINK_BASE_URL
+              value: {{ .Values.link.baseUrl | quote }}
+            - name: LINK_TENANT
+              value: {{ .Values.link.tenant | quote }}
+            - name: LINK_SERVICE_TOKEN
+              value: {{ .Values.link.serviceToken | quote }}
+            - name: LINK_GATEWAY_ID
+              value: {{ .Values.link.gatewayId | quote }}
+            - name: LINK_OPERATOR_TOKEN
+              value: {{ .Values.link.operatorToken | quote }}
+            - name: NS_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-sso
+                  key: ns-client-secret
+                  optional: true
+            - name: PILOT_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-sso
+                  key: session-secret
+                  optional: true
           livenessProbe:
             httpGet:
-              path: /health
+              path: /healthz
+              port: 8000
+          readinessProbe:
+            httpGet:
+              path: /readyz
               port: 8000

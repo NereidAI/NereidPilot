@@ -1,7 +1,7 @@
 # Copyright (C) 2026 NereidAI
 # SPDX-License-Identifier: Apache-2.0
-# Site-specific values (OIDC secrets, predictor list) go in an operator
-# -f file, never committed here. Image coordinates stay public.
+# Site-specific values (secrets, URLs) go in an operator -f file, never
+# committed here. Image coordinates stay public.
 replicaCount: 1
 
 image:
@@ -12,10 +12,32 @@ service:
   type: ClusterIP
   port: 8000
 
-# OIDC client registration for the suite identity plane (Keycloak realm nereidai).
-oidc:
-  clientId: nereidpilot
-  issuerUrl: ""
+# SSO: NS ticket mode (commercial). Browser -> NS /auth/enter/{clientId}
+# -> /auth/ns-callback -> server-to-server ticket verify -> JIT user +
+# signed session cookie. "local" is a dev break-glass only.
+sso:
+  mode: "ns"
+  nsBaseUrl: ""
+  clientId: "nereidpilot"
+  clientSecret: ""
+  sessionSecret: ""
+  callbackPath: "/auth/ns-callback"
+
+# NereidSage cloud gate. Empty base_url or decision_id = deterministic
+# fake (dev/tests only); production must set both.
+sage:
+  baseUrl: ""
+  decisionId: ""
+
+# NereidLink northbound. Empty base_url or tenant = mock (dev/tests).
+# operatorToken is the human operator token for gateway operation
+# invokes (agent.plan); machine service tokens are rejected by Link.
+link:
+  baseUrl: ""
+  tenant: ""
+  serviceToken: ""
+  gatewayId: ""
+  operatorToken: ""
 
 # Predictor list (JSON); empty = deterministic planning, no model call.
 predictors: ""

@@ -24,8 +24,9 @@ export default function App() {
           </RequireAuth>
         }
       >
+        <Route path="/" element={<DashboardPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/" element={<PlanConsole />} />
+        <Route path="/plans" element={<PlanConsole />} />
         <Route path="/audit" element={<AuditPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />

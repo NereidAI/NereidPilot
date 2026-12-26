@@ -10,12 +10,14 @@ but never dispatched. ``GET /`` serves the v0.0.1 test UI.
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from typing import Annotated
 
 import httpx
+import yaml
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
 
 from .audit import AuditRecord
@@ -30,15 +32,41 @@ from .auth import (
     verify_ticket,
 )
 from .config import load_predictors
-from .dispatch import MockLinkDispatcher
+from .dispatch import HttpLinkDispatcher, MockLinkDispatcher
 from .plan import Plan
 from .planner import create_plan
-from .sage import FakeSageClient
+from .predictor import PredictorClient
+from .sage import FakeSageClient, HttpSageClient
 from .store import MemoryStore, PlanStore, PostgresStore
 
-app = FastAPI(title="NereidPilot")
-sage_client = FakeSageClient()
-dispatcher = MockLinkDispatcher()
+app = FastAPI(
+    title="NereidPilot",
+    version=os.environ.get("PILOT_VERSION", "0.0.0-dev"),
+)
+
+
+def _build_sage_client() -> FakeSageClient | HttpSageClient:
+    """HTTP client when SAGE_BASE_URL + SAGE_DECISION_ID are set; fake otherwise."""
+    base_url = os.environ.get("SAGE_BASE_URL", "").strip()
+    decision_id = os.environ.get("SAGE_DECISION_ID", "").strip()
+    if base_url and decision_id:
+        return HttpSageClient(base_url, decision_id)
+    return FakeSageClient()
+
+
+def _build_dispatcher() -> MockLinkDispatcher | HttpLinkDispatcher:
+    """HTTP client when LINK_BASE_URL + LINK_TENANT are set; mock otherwise."""
+    base_url = os.environ.get("LINK_BASE_URL", "").strip()
+    tenant = os.environ.get("LINK_TENANT", "").strip()
+    if base_url and tenant:
+        return HttpLinkDispatcher(
+            base_url, tenant, os.environ.get("LINK_SERVICE_TOKEN", "")
+        )
+    return MockLinkDispatcher()
+
+
+sage_client = _build_sage_client()
+dispatcher = _build_dispatcher()
 sso = load_config()
 SESSION_SECRET = os.environ.get("PILOT_SESSION_SECRET", "dev-only-change-me")
 
@@ -92,10 +120,72 @@ def _first_device_id(plan: Plan) -> str | None:
     return None
 
 
+_STARTED_AT = time.time()
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
-    """Liveness probe."""
+    """Liveness probe (legacy alias of /healthz)."""
     return {"status": "ok"}
+
+
+@app.get("/healthz")
+def healthz() -> dict[str, str]:
+    """Liveness probe: process is up (no store check)."""
+    return {"status": "ok"}
+
+
+@app.get("/ping")
+def ping() -> PlainTextResponse:
+    """Trivial liveness ping."""
+    return PlainTextResponse("pong")
+
+
+@app.get("/readyz")
+def readyz() -> dict[str, str]:
+    """Readiness probe: store reachable (plans/audit aggregates)."""
+    try:
+        store.dashboard_stats()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="not_ready") from exc
+    return {"status": "ready"}
+
+
+@app.get("/metrics")
+def metrics() -> PlainTextResponse:
+    """Prometheus text metrics derived from stored Plans/audit."""
+    try:
+        stats = store.dashboard_stats()
+    except Exception:  # noqa: BLE001 - scrape fails closed on store error
+        return PlainTextResponse("nereidpilot_scrape_error 1\n", status_code=503)
+    raw_verdicts = stats.get("verdicts", {})
+    verdicts: dict[str, int] = raw_verdicts if isinstance(raw_verdicts, dict) else {}
+    lines = [
+        "# HELP nereidpilot_uptime_seconds Process uptime in seconds.",
+        "# TYPE nereidpilot_uptime_seconds gauge",
+        f"nereidpilot_uptime_seconds {time.time() - _STARTED_AT:.0f}",
+        "# HELP nereidpilot_plans_total Total plans stored.",
+        "# TYPE nereidpilot_plans_total counter",
+        f"nereidpilot_plans_total {stats.get('total_plans', 0)}",
+        "# HELP nereidpilot_plans_dispatched_total Plans dispatched (Sage allow only).",
+        "# TYPE nereidpilot_plans_dispatched_total counter",
+        f"nereidpilot_plans_dispatched_total {stats.get('dispatched', 0)}",
+        "# HELP nereidpilot_audit_records_total Audit records stored.",
+        "# TYPE nereidpilot_audit_records_total counter",
+        f"nereidpilot_audit_records_total {stats.get('audit_records', 0)}",
+        "# HELP nereidpilot_plans_by_sage_result Plans by Sage verdict.",
+        "# TYPE nereidpilot_plans_by_sage_result counter",
+    ]
+    for result in sorted(verdicts):
+        lines.append(f'nereidpilot_plans_by_sage_result{{result="{result}"}} {verdicts[result]}')
+    return PlainTextResponse("\n".join(lines) + "\n")
+
+
+@app.get("/openapi.yaml", include_in_schema=False)
+def openapi_yaml() -> PlainTextResponse:
+    """OpenAPI definition as YAML (Swagger UI / codegen companion)."""
+    body = yaml.safe_dump(app.openapi(), sort_keys=False)
+    return PlainTextResponse(body, media_type="text/yaml; charset=utf-8")
 
 
 @app.get("/auth/login")
@@ -158,15 +248,55 @@ def create_plan_endpoint(
     request: IntentRequest, identity: Annotated[Identity, Depends(current_identity)]
 ) -> PlanResponse:
     """Create a Plan, evaluate it with Sage, dispatch only if allowed."""
-    plan = create_plan(request.intent, sage_client, load_predictors())
+    predictors = load_predictors()
+    if not predictors:
+        # Fall back to the predictor saved in Settings (per user).
+        stored = store.get_settings(identity.sub).get("predictor")
+        if isinstance(stored, dict) and stored.get("base_url"):
+            from .config import Predictor
+
+            predictors = [
+                Predictor(
+                    predictor_id="settings",
+                    base_url=str(stored["base_url"]),
+                    model=str(stored["model"]),
+                    api_key=str(stored.get("api_key", "")),
+                    timeout_seconds=float(stored.get("timeout_seconds", 30.0)),
+                    max_steps=int(stored.get("max_steps", 3)),
+                )
+            ]
+    predictor_client = PredictorClient(predictors[0]) if predictors else None
+    devices: list[dict[str, str]] | None = None
+    if os.environ.get("LINK_BASE_URL") and os.environ.get("LINK_TENANT"):
+        devices = dispatcher.fetch_device_ids()
+    plan = create_plan(
+        request.intent,
+        sage_client,
+        predictors,
+        predictor_client,
+        confirmation_token=request.confirmation_token,
+        devices=devices,
+    )
     evaluation = plan.sage_evaluation
     result = evaluation["result"]
     dispatched = False
     dispatch_status: str | None = None
     if result == "allow":
-        outcome = dispatcher.dispatch(plan)
+        gateway = os.environ.get("LINK_GATEWAY_ID", "").strip()
+        if gateway:
+            # Whole-gateway operation invoke: Link requires a human
+            # operator principal; a machine service token is rejected.
+            invoked = dispatcher.invoke_operation(
+                gateway,
+                "agent.plan",
+                {"plan": plan.model_dump(exclude_none=True)},
+                auth_token=os.environ.get("LINK_OPERATOR_TOKEN", ""),
+            )
+            dispatch_status = invoked.status
+        else:
+            outcome = dispatcher.dispatch(plan)
+            dispatch_status = outcome.status
         dispatched = True
-        dispatch_status = outcome.status
     store.save_plan(plan, request.intent, dispatched)
     store.save_audit(
         AuditRecord(
@@ -210,6 +340,67 @@ def patch_profile(
     """Edit local user name/username, persisted in PostgreSQL."""
     store.update_profile(identity.sub, update.name, update.preferred_username)
     return {"sub": identity.sub, "name": update.name, "preferred_username": update.preferred_username}
+
+
+class PredictorTestRequest(BaseModel):
+    """Connection test for one OpenAI-compatible predictor entry."""
+
+    base_url: str
+    model: str
+    protocol: str = "openai"
+    api_key: str | None = None
+    timeout_seconds: float = 30.0
+
+
+@app.post("/predictors/test")
+def test_predictor(
+    request: PredictorTestRequest,
+    identity: Annotated[Identity, Depends(current_identity)],
+) -> dict[str, object]:
+    """Test a predictor endpoint (auth + chat ping) without persisting it."""
+    if request.protocol != "openai":
+        raise HTTPException(status_code=400, detail=f"unsupported protocol: {request.protocol}")
+    from .config import Predictor
+
+    predictor = Predictor(
+        predictor_id="test",
+        base_url=request.base_url,
+        model=request.model,
+        protocol=request.protocol,
+        timeout_seconds=request.timeout_seconds,
+        api_key=request.api_key or "",
+    )
+    return PredictorClient(predictor).test_connection()
+
+
+@app.get("/plans/{plan_id}")
+def get_plan(plan_id: str, identity: Annotated[Identity, Depends(current_identity)]) -> dict[str, object]:
+    """Return the stored Plan detail plus its audit record, by plan_id."""
+    stored = store.get_plan(plan_id)
+    if stored is None:
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=404, detail="plan not found")
+    audit = next(
+        (r for r in store.list_audit() if r.plan_id == plan_id),
+        None,
+    )
+    return {
+        **stored,
+        "audit": (
+            {
+                "plan_id": audit.plan_id,
+                "decision_id": audit.decision_id,
+                "decision_version": audit.decision_version,
+                "device_id": audit.device_id,
+                "confirmation_token_present": audit.confirmation_token_present,
+                "result": audit.result,
+                "timestamp": audit.timestamp,
+            }
+            if audit
+            else None
+        ),
+    }
 
 
 @app.get("/dashboard")

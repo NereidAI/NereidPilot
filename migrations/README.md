@@ -10,7 +10,7 @@ python -m nereidpilot.migrate down   # roll back the latest migration
 
 Applied versions are tracked in `schema_migrations`. Never run
 migrations from application startup; the database is provisioned by
-the operator (locally: `docker compose -f docker-compose.dev.yml up`,
+the operator (locally: `docker compose -f deploy/docker-compose.dev.yml up`,
 in the cluster: CloudNativePG).
 
 - `001_plans_audit` — `plans` and `audit_records` tables, keyed by

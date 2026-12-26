@@ -41,6 +41,12 @@ export default defineConfig({
         target: "http://127.0.0.1:8000",
         rewrite: (path) => path.replace(/^\/api/, ""),
       },
+      // Non-SPA API surfaces (metrics, docs) also proxied directly.
+      "/metrics": { target: "http://127.0.0.1:8000" },
+      "/docs": { target: "http://127.0.0.1:8000" },
+      "/redoc": { target: "http://127.0.0.1:8000" },
+      "/openapi.yaml": { target: "http://127.0.0.1:8000" },
+      "/openapi.json": { target: "http://127.0.0.1:8000" },
     },
   },
 });

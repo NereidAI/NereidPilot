@@ -26,6 +26,7 @@ class PlanStore(Protocol):
     def save_plan(self, plan: Plan, intent: str, dispatched: bool) -> None: ...
     def save_audit(self, record: AuditRecord) -> None: ...
     def list_audit(self) -> list[AuditRecord]: ...
+    def get_plan(self, plan_id: str) -> dict[str, object] | None: ...
     def upsert_user(self, identity: Identity) -> None: ...
     def dashboard_stats(self) -> dict[str, object]: ...
     def get_settings(self, sub: str) -> dict[str, object]: ...
@@ -73,6 +74,24 @@ class PostgresStore:
                 ),
             )
         self._conn.commit()
+
+    def get_plan(self, plan_id: str) -> dict[str, object] | None:
+        """Return the stored Plan payload plus intent and dispatch flag."""
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "SELECT payload, intent, sage_result, dispatched "
+                "FROM plans WHERE plan_id = %s",
+                (plan_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return None
+            return {
+                "plan": row[0],
+                "intent": row[1],
+                "sage_result": row[2],
+                "dispatched": row[3],
+            }
 
     def list_audit(self) -> list[AuditRecord]:
         """Return audit records, newest first."""
@@ -171,6 +190,7 @@ class MemoryStore:
 
     def __init__(self) -> None:
         self.plans: dict[str, Plan] = {}
+        self.intents: dict[str, str] = {}
         self.records: list[AuditRecord] = []
         self.users: dict[str, Identity] = {}
         self.settings: dict[str, dict[str, object]] = {}
@@ -209,9 +229,21 @@ class MemoryStore:
 
     def save_plan(self, plan: Plan, intent: str, dispatched: bool) -> None:
         self.plans[plan.plan_id] = plan
+        self.intents[plan.plan_id] = intent
 
     def save_audit(self, record: AuditRecord) -> None:
         self.records.append(record)
 
     def list_audit(self) -> list[AuditRecord]:
         return list(reversed(self.records))
+
+    def get_plan(self, plan_id: str) -> dict[str, object] | None:
+        plan = self.plans.get(plan_id)
+        if plan is None:
+            return None
+        return {
+            "plan": plan.model_dump(exclude_none=True),
+            "intent": self.intents.get(plan_id, ""),
+            "sage_result": str(plan.sage_evaluation["result"]),
+            "dispatched": plan.sage_evaluation["result"] == "allow",
+        }
