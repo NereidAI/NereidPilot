@@ -29,13 +29,19 @@ sage:
   baseUrl: ""
   decisionId: ""
 
-# NereidLink northbound. Empty base_url or tenant = mock (dev/tests).
-# operatorToken is the human operator token for gateway operation
-# invokes (agent.plan); machine service tokens are rejected by Link.
+# NereidLink northbound. baseUrl defaults to the in-cluster service
+# DNS (same namespace); override only when Link lives elsewhere.
+# Machine auth is OAuth2 client_credentials (LINK_CLIENT_ID /
+# LINK_CLIENT_SECRET) read from an existing cluster Secret, never
+# from chart values. operatorToken is the human operator token for
+# gateway operation invokes (agent.plan); machine tokens are
+# rejected by Link for those.
 link:
   baseUrl: ""
+  serviceName: "nereidlink"
   tenant: ""
-  serviceToken: ""
+  clientId: ""
+  clientSecretRef: ""
   gatewayId: ""
   operatorToken: ""
 

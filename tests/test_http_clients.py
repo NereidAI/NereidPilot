@@ -86,6 +86,31 @@ def test_http_link_dispatcher_fetch_device_ids() -> None:
     ]
 
 
+def test_http_link_dispatcher_machine_token_cached() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/auth/token":
+            calls.append("token")
+            return httpx.Response(
+                200,
+                json={"access_token": "tok-1", "token_type": "Bearer", "expires_in": 3600},
+            )
+        assert request.headers["authorization"] == "Bearer tok-1"
+        return httpx.Response(202, json={"id": "task-9"})
+
+    dispatcher = HttpLinkDispatcher(
+        "http://link.test",
+        "t1",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        client_id="pilot",
+        client_secret="secret",
+    )
+    dispatcher.dispatch(_plan())
+    dispatcher.dispatch(_plan())
+    assert calls == ["token"]  # cached, not exchanged twice
+
+
 def test_http_link_dispatcher_invoke_operation() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert (

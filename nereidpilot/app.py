@@ -60,7 +60,11 @@ def _build_dispatcher() -> MockLinkDispatcher | HttpLinkDispatcher:
     tenant = os.environ.get("LINK_TENANT", "").strip()
     if base_url and tenant:
         return HttpLinkDispatcher(
-            base_url, tenant, os.environ.get("LINK_SERVICE_TOKEN", "")
+            base_url,
+            tenant,
+            os.environ.get("LINK_SERVICE_TOKEN", ""),
+            client_id=os.environ.get("LINK_CLIENT_ID", ""),
+            client_secret=os.environ.get("LINK_CLIENT_SECRET", ""),
         )
     return MockLinkDispatcher()
 

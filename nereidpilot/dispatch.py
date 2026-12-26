@@ -58,7 +58,9 @@ class HttpLinkDispatcher:
     """HTTP Link client: POST ``/v1/tenants/{tenant}/command-tasks``.
 
     The Plan envelope goes in ``params``; Link returns a Task (202).
-    Auth is a Bearer service token. ``client`` is injectable for tests
+    Auth is OAuth2 ``client_credentials`` against ``/v1/auth/token``
+    (cached, refreshed lazily); a static ``service_token`` is kept
+    only as a dev fallback. ``client`` is injectable for tests
     (httpx MockTransport).
     """
 
@@ -68,13 +70,49 @@ class HttpLinkDispatcher:
         tenant: str,
         service_token: str = "",
         client: httpx.Client | None = None,
+        client_id: str = "",
+        client_secret: str = "",
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._tenant = tenant
-        self._client = client or httpx.Client(
-            timeout=30.0,
-            headers={"Authorization": f"Bearer {service_token}"} if service_token else {},
+        self._service_token = service_token
+        self._client_id = client_id
+        self._client_secret = client_secret
+        self._cached_token: tuple[str, float] | None = None
+        self._client = client or httpx.Client(timeout=30.0)
+
+    def _auth_headers(self) -> dict[str, str]:
+        """Machine auth: cached OAuth2 token, else static fallback."""
+        if self._client_id and self._client_secret:
+            token = self._machine_token()
+            if token:
+                return {"Authorization": f"Bearer {token}"}
+        if self._service_token:
+            return {"Authorization": f"Bearer {self._service_token}"}
+        return {}
+
+    def _machine_token(self) -> str:
+        """Exchange client credentials for a cached access token."""
+        import time
+
+        if self._cached_token and self._cached_token[1] > time.monotonic():
+            return self._cached_token[0]
+        response = self._client.post(
+            f"{self._base_url}/v1/auth/token",
+            json={
+                "grant_type": "client_credentials",
+                "client_id": self._client_id,
+                "client_secret": self._client_secret,
+            },
         )
+        response.raise_for_status()
+        data = response.json()
+        token = str(data.get("access_token", ""))
+        expires_in = float(data.get("expires_in", 0))
+        if not token or expires_in <= 0:
+            return ""
+        self._cached_token = (token, time.monotonic() + max(expires_in - 30.0, 0.0))
+        return token
 
     def dispatch(self, plan: Plan) -> DispatchResult:
         device_ids = sorted(
@@ -92,6 +130,7 @@ class HttpLinkDispatcher:
                 "timeout_ms": 60_000,
                 "device_ids": device_ids,
             },
+            headers=self._auth_headers(),
         )
         response.raise_for_status()
         data = response.json()
@@ -107,6 +146,7 @@ class HttpLinkDispatcher:
             response = self._client.get(
                 f"{self._base_url}/v1/tenants/{self._tenant}/devices",
                 params={"page": 1, "page_size": 100},
+                headers=self._auth_headers(),
             )
             response.raise_for_status()
             items = response.json().get("items", [])

@@ -25,6 +25,10 @@ spec:
           ports:
             - containerPort: 8000
           env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
             - name: PILOT_VERSION
               value: {{ .Chart.AppVersion | quote }}
             - name: SSO_MODE
@@ -44,11 +48,17 @@ spec:
             - name: SAGE_DECISION_ID
               value: {{ .Values.sage.decisionId | quote }}
             - name: LINK_BASE_URL
-              value: {{ .Values.link.baseUrl | quote }}
+              value: {{ .Values.link.baseUrl | default (printf "http://%s.$(POD_NAMESPACE).svc.cluster.local" .Values.link.serviceName) | quote }}
             - name: LINK_TENANT
               value: {{ .Values.link.tenant | quote }}
-            - name: LINK_SERVICE_TOKEN
-              value: {{ .Values.link.serviceToken | quote }}
+            - name: LINK_CLIENT_ID
+              value: {{ .Values.link.clientId | quote }}
+            - name: LINK_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.link.clientSecretRef }}
+                  key: client-secret
+                  optional: true
             - name: LINK_GATEWAY_ID
               value: {{ .Values.link.gatewayId | quote }}
             - name: LINK_OPERATOR_TOKEN
