@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/NereidAI/NereidPilot/blob/main/contracts/capabilities/audit-event-v2.schema.json",
+  "title": "NereidPilot/NereidAgent audit event v2",
+  "description": "Shared audit parity record (00-contract.md section 10). Correlation ids join Pilot/Fleet and Agent records. catalog_version and mission_version carry exact full versions when applicable (empty string when the record does not use one). Read-only queries are audited with risk=read and token_present=false. Records must never carry raw tokens, Authorization headers, cookies, passwords, API keys or signed-URL query secrets; wire_reference is a redacted reference/hash only.",
+  "type": "object",
+  "required": [
+    "audit_version",
+    "timestamp",
+    "tenant_id",
+    "session_id",
+    "run_id",
+    "work_request_id",
+    "work_set_id",
+    "job_id",
+    "mission_id",
+    "plan_id",
+    "step_id",
+    "device_id",
+    "tool",
+    "capability",
+    "canonical_hash",
+    "risk",
+    "catalog_version",
+    "mission_version",
+    "decision_id",
+    "decision_version",
+    "token_present",
+    "grant_id",
+    "result",
+    "error_code",
+    "wire_reference",
+    "artifact_refs"
+  ],
+  "properties": {
+    "audit_version": { "type": "integer", "const": 2 },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "tenant_id": { "type": "string" },
+    "session_id": { "type": "string" },
+    "run_id": { "type": "string" },
+    "work_request_id": { "type": "string" },
+    "work_set_id": { "type": "string" },
+    "job_id": { "type": "string" },
+    "mission_id": { "type": "string" },
+    "plan_id": { "type": "string" },
+    "step_id": { "type": "string" },
+    "device_id": { "type": "string" },
+    "tool": { "type": "string", "description": "Meta-tool name, or empty for non-tool audit records." },
+    "capability": { "type": "string" },
+    "canonical_hash": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{64})?$"
+    },
+    "risk": {
+      "type": "string",
+      "enum": ["read", "write", "stop", "media", "maintenance", "safety"]
+    },
+    "catalog_version": {
+      "type": "string",
+      "pattern": "^$|^[a-z0-9-]+/v[0-9]+@[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "Exact catalog coordinate plus file version used, e.g. robot-capabilities/v1@1.0.0; empty when no capability catalog applies."
+    },
+    "mission_version": {
+      "type": "string",
+      "pattern": "^$|^mission/v[0-9]+$",
+      "description": "Exact Mission package schema coordinate used, e.g. mission/v1; empty outside Mission execution. The Mission package has no separate SemVer axis in v0.0.1."
+    },
+    "decision_id": { "type": "string" },
+    "decision_version": { "type": ["integer", "null"], "minimum": 0 },
+    "token_present": { "type": "boolean" },
+    "grant_id": { "type": "string" },
+    "result": { "type": "string" },
+    "error_code": { "type": ["string", "null"] },
+    "wire_reference": {
+      "type": ["object", "null"],
+      "required": ["adapter", "function", "method", "rendered_sha256", "redacted"],
+      "properties": {
+        "adapter": { "type": "string" },
+        "function": { "type": "string" },
+        "method": { "type": "string" },
+        "rendered_sha256": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{64})?$"
+        },
+        "redacted": { "type": "boolean", "const": true }
+      }
+    },
+    "artifact_refs": {
+      "type": "array",
+      "items": { "type": "object" }
+    }
+  },
+  "not": {
+    "anyOf": [
+      { "required": ["token"] },
+      { "required": ["access_token"] },
+      { "required": ["authorization"] },
+      { "required": ["password"] },
+      { "required": ["secret"] },
+      { "required": ["api_key"] },
+      { "required": ["cookie"] },
+      { "required": ["set_cookie"] }
+    ]
+  }
+}

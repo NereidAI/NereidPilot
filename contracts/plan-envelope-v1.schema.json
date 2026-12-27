@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/NereidAI/NereidPilot/blob/main/contracts/plan-envelope-v1.schema.json",
+  "title": "NereidPilot Plan envelope v1 (frozen)",
+  "type": "object",
+  "required": ["plan_id", "schema_version", "issued_by", "sage_evaluation", "steps", "constraints"],
+  "properties": {
+    "plan_id": { "type": "string", "minLength": 1 },
+    "schema_version": { "type": "integer", "const": 1 },
+    "issued_by": { "type": "string", "const": "nereidpilot" },
+    "sage_evaluation": {
+      "type": "object",
+      "required": ["decision_id", "version", "result", "trace_ref"],
+      "properties": {
+        "decision_id": { "type": "string" },
+        "version": { "type": "integer" },
+        "result": { "type": "string", "enum": ["allow", "deny", "confirm_required"] },
+        "trace_ref": { "type": "string" }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["step_id", "tool", "args", "read_only", "confirmation_required"],
+        "properties": {
+          "step_id": { "type": "string" },
+          "tool": { "type": "string", "enum": ["describe_fleet", "list_devices", "get_device_functions", "invoke_device"] },
+          "args": { "type": "object" },
+          "read_only": { "type": "boolean" },
+          "confirmation_required": { "type": "boolean" }
+        }
+      }
+    },
+    "constraints": {
+      "type": "object",
+      "required": ["max_steps", "deadline", "local_model_only"],
+      "properties": {
+        "max_steps": { "type": "integer", "maximum": 3 },
+        "deadline": { "type": "string", "format": "date-time" },
+        "local_model_only": { "type": "boolean", "const": true }
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": ["predictor_id", "endpoint_class"],
+      "properties": {
+        "predictor_id": { "type": "string" },
+        "endpoint_class": { "type": "string", "enum": ["cloud", "local"] }
+      }
+    }
+  }
+}

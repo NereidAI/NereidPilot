@@ -1,0 +1,614 @@
+{
+  "vector_version": "mission-examples-v1",
+  "description": "Minimum shared conformance examples from 00-contract.md section 14: a valid Mission mixing query/goal/artifact/stop/cancel steps and its forbidden-emergency_stop negative; delivery envelopes including the no-wrapper agent.mission rule and the legacy agent.plan wrapper; event envelopes for accepted, step failure, safety pause and terminal completion; an artifact manifest with SHA-256 and chunk metadata; and audit-event-v2 records. All ids are neutral fixtures.",
+  "mission_examples": [
+    {
+      "case_id": "MISSION-V1-MIXED-01",
+      "schema_file": "mission-v1.schema.json",
+      "valid": true,
+      "description": "Valid Mission v1 with query, navigation goal, artifact capture, stop and cancel steps.",
+      "instance": {
+        "mission_schema_version": "mission/v1",
+        "mission_id": "mission-vector-001",
+        "tenant_id": "tenant-neutral",
+        "device_id": "dev-neutral-01",
+        "issued_by": "nereidpilot",
+        "work_authority": {
+          "product": "nereidfleet",
+          "job_id": "job-neutral-001",
+          "assignment_id": "assignment-neutral-001"
+        },
+        "issued_at": "2026-12-27T10:00:00+08:00",
+        "deadline": "2026-12-27T11:00:00+08:00",
+        "correlation": {
+          "session_id": "sess-neutral-001",
+          "run_id": "run-neutral-001",
+          "work_request_id": "wr-neutral-001",
+          "work_set_id": "ws-neutral-001",
+          "job_id": "job-neutral-001",
+          "mission_id": "mission-vector-001",
+          "plan_id": "plan-vector-v2-001"
+        },
+        "authorization": {
+          "mode": "mission_envelope",
+          "decision_id": "sage-decision-mission-1",
+          "decision_version": 1,
+          "result": "allow",
+          "trace_ref": "trace/mission-vector-001",
+          "grant_id": "grant-mission-neutral-001"
+        },
+        "budget": {
+          "max_capability_calls": 50,
+          "max_duration_s": 3600
+        },
+        "policy": {
+          "offline_execution": true,
+          "on_step_failure": "safe_pause",
+          "retry": {"max_attempts": 2, "backoff_s": 5},
+          "allow_skip": false
+        },
+        "steps": [
+          {
+            "step_id": "s1-query-battery",
+            "capability": "status.battery",
+            "risk": "read",
+            "params": {},
+            "timeout_s": 30,
+            "retry": {"max_attempts": 1, "backoff_s": 2},
+            "on_failure": "continue",
+            "artifacts": []
+          },
+          {
+            "step_id": "s2-navigation-goal",
+            "capability": "navigation.goal",
+            "risk": "write",
+            "params": {"x_m": 1.0, "y_m": 2.0, "theta_rad": 0.0, "frame": "map"},
+            "timeout_s": 120,
+            "retry": {"max_attempts": 1, "backoff_s": 3},
+            "on_failure": "safe_pause",
+            "artifacts": []
+          },
+          {
+            "step_id": "s3-capture-still",
+            "capability": "media.capture_still",
+            "risk": "media",
+            "params": {"format": "jpeg", "artifact_alias": "arrival-still"},
+            "timeout_s": 60,
+            "retry": {"max_attempts": 1, "backoff_s": 2},
+            "on_failure": "continue",
+            "artifacts": []
+          },
+          {
+            "step_id": "s4-locomotion-stop",
+            "capability": "locomotion.stop",
+            "risk": "stop",
+            "params": {},
+            "timeout_s": 10,
+            "retry": {"max_attempts": 0, "backoff_s": 0},
+            "on_failure": "safe_pause",
+            "artifacts": []
+          },
+          {
+            "step_id": "s5-navigation-cancel",
+            "capability": "navigation.cancel",
+            "risk": "write",
+            "params": {"goal_id": "goal-neutral-previous"},
+            "timeout_s": 30,
+            "retry": {"max_attempts": 1, "backoff_s": 2},
+            "on_failure": "safe_pause",
+            "artifacts": []
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "MISSION-V1-FORBIDDEN-EMERGENCY-STOP-01",
+      "schema_file": "mission-v1.schema.json",
+      "valid": false,
+      "expected_error_contains": "emergency_stop",
+      "description": "A Mission step naming emergency_stop with risk safety is rejected by both the risk enum and the explicit emergency_stop prohibition.",
+      "instance": {
+        "mission_schema_version": "mission/v1",
+        "mission_id": "mission-vector-bad-001",
+        "tenant_id": "tenant-neutral",
+        "device_id": "dev-neutral-01",
+        "issued_by": "nereidpilot",
+        "work_authority": {
+          "product": "nereidfleet",
+          "job_id": "job-neutral-002",
+          "assignment_id": "assignment-neutral-002"
+        },
+        "issued_at": "2026-12-27T10:00:00+08:00",
+        "deadline": "2026-12-27T11:00:00+08:00",
+        "correlation": {},
+        "authorization": {
+          "mode": "mission_envelope",
+          "decision_id": "sage-decision-mission-2",
+          "decision_version": 1,
+          "result": "deny",
+          "trace_ref": "trace/mission-vector-bad-001",
+          "grant_id": "grant-mission-neutral-bad"
+        },
+        "budget": {"max_capability_calls": 10, "max_duration_s": 600},
+        "policy": {
+          "offline_execution": true,
+          "on_step_failure": "safe_pause",
+          "retry": {"max_attempts": 0, "backoff_s": 0},
+          "allow_skip": false
+        },
+        "steps": [
+          {
+            "step_id": "sx-emergency",
+            "capability": "emergency_stop",
+            "risk": "safety",
+            "params": {},
+            "timeout_s": 5,
+            "retry": {"max_attempts": 0, "backoff_s": 0},
+            "on_failure": "abort",
+            "artifacts": []
+          }
+        ]
+      }
+    }
+  ],
+  "delivery_examples": [
+    {
+      "case_id": "DELIVERY-V1-MISSION-01",
+      "schema_file": "delivery-envelope-v1.schema.json",
+      "valid": true,
+      "description": "Valid agent.mission delivery envelope; the payload is the Mission object directly, with no nested plan wrapper.",
+      "instance": {
+        "delivery_version": "nereid.delivery/v1",
+        "message_id": "msg-neutral-001",
+        "idempotency_key": "idem-mission-vector-001",
+        "issued_at": "2026-12-27T10:00:00+08:00",
+        "expires_at": "2026-12-27T10:05:00+08:00",
+        "tenant_id": "tenant-neutral",
+        "gateway_id": "gateway-neutral-01",
+        "device_id": "dev-neutral-01",
+        "operation": "agent.mission",
+        "correlation": {
+          "session_id": "sess-neutral-001",
+          "run_id": "run-neutral-001",
+          "work_request_id": "wr-neutral-001",
+          "work_set_id": "ws-neutral-001",
+          "job_id": "job-neutral-001",
+          "mission_id": "mission-vector-001",
+          "plan_id": "plan-vector-v2-001"
+        },
+        "payload_type": "agent.mission/v1",
+        "payload_version": "1.0.0",
+        "payload": {
+          "mission_schema_version": "mission/v1",
+          "mission_id": "mission-vector-001",
+          "tenant_id": "tenant-neutral",
+          "device_id": "dev-neutral-01",
+          "issued_by": "nereidpilot",
+          "work_authority": {
+            "product": "nereidfleet",
+            "job_id": "job-neutral-001",
+            "assignment_id": "assignment-neutral-001"
+          },
+          "issued_at": "2026-12-27T10:00:00+08:00",
+          "deadline": "2026-12-27T11:00:00+08:00",
+          "correlation": {"mission_id": "mission-vector-001"},
+          "authorization": {
+            "mode": "mission_envelope",
+            "decision_id": "sage-decision-mission-1",
+            "decision_version": 1,
+            "result": "allow",
+            "trace_ref": "trace/mission-vector-001",
+            "grant_id": "grant-mission-neutral-001"
+          },
+          "budget": {"max_capability_calls": 50, "max_duration_s": 3600},
+          "policy": {
+            "offline_execution": true,
+            "on_step_failure": "safe_pause",
+            "retry": {"max_attempts": 2, "backoff_s": 5},
+            "allow_skip": false
+          },
+          "steps": [
+            {
+              "step_id": "s1-query-battery",
+              "capability": "status.battery",
+              "risk": "read",
+              "params": {},
+              "timeout_s": 30,
+              "retry": {"max_attempts": 1, "backoff_s": 2},
+              "on_failure": "continue",
+              "artifacts": []
+            }
+          ]
+        },
+        "auth": {
+          "mode": "link_machine_bearer",
+          "scope": "agent.mission.invoke",
+          "cloud_decision_ref": "sage-decision-mission-1:v1"
+        }
+      }
+    },
+    {
+      "case_id": "DELIVERY-V1-MISSION-WRONG-WRAPPER-01",
+      "schema_file": "delivery-envelope-v1.schema.json",
+      "valid": false,
+      "expected_error_path_prefix": "payload",
+      "description": "agent.mission must not use the legacy nested {\"plan\": ...} wrapper; the payload fails Mission v1 validation.",
+      "instance": {
+        "delivery_version": "nereid.delivery/v1",
+        "message_id": "msg-neutral-bad-001",
+        "idempotency_key": "idem-mission-bad-001",
+        "issued_at": "2026-12-27T10:00:00+08:00",
+        "expires_at": "2026-12-27T10:05:00+08:00",
+        "tenant_id": "tenant-neutral",
+        "gateway_id": "gateway-neutral-01",
+        "device_id": "dev-neutral-01",
+        "operation": "agent.mission",
+        "correlation": {},
+        "payload_type": "agent.mission/v1",
+        "payload_version": "1.0.0",
+        "payload": {
+          "plan": {
+            "plan_id": "plan-old-wrapper",
+            "schema_version": 1,
+            "steps": []
+          }
+        },
+        "auth": {
+          "mode": "link_machine_bearer",
+          "scope": "agent.mission.invoke",
+          "cloud_decision_ref": "sage-decision-mission-1:v1"
+        }
+      }
+    },
+    {
+      "case_id": "DELIVERY-V1-AGENT-PLAN-LEGACY-WRAPPER-01",
+      "schema_file": "delivery-envelope-v1.schema.json",
+      "valid": true,
+      "description": "Legacy compatibility mode: agent.plan may carry the accepted nested {\"plan\": ...} wrapper; the edge emits a legacy_plan_wrapper audit marker. New agent.mission never does.",
+      "instance": {
+        "delivery_version": "nereid.delivery/v1",
+        "message_id": "msg-neutral-plan-001",
+        "idempotency_key": "idem-plan-legacy-001",
+        "issued_at": "2026-12-27T10:00:00+08:00",
+        "expires_at": "2026-12-27T10:05:00+08:00",
+        "tenant_id": "tenant-neutral",
+        "gateway_id": "gateway-neutral-01",
+        "device_id": "dev-neutral-01",
+        "operation": "agent.plan",
+        "correlation": {"plan_id": "plan-vector-v1-historical-001"},
+        "payload_type": "agent.plan/v1",
+        "payload_version": "1.0.0",
+        "payload": {
+          "plan": {
+            "plan_id": "plan-vector-v1-historical-001",
+            "schema_version": 1,
+            "issued_by": "nereidpilot",
+            "sage_evaluation": {
+              "decision_id": "sage-decision-historical",
+              "version": 1,
+              "result": "allow",
+              "trace_ref": "trace/plan-vector-v1-historical-001"
+            },
+            "steps": [
+              {
+                "step_id": "s1",
+                "tool": "list_devices",
+                "args": {},
+                "read_only": true,
+                "confirmation_required": false
+              }
+            ],
+            "constraints": {
+              "max_steps": 3,
+              "deadline": "2026-12-26T10:00:00Z",
+              "local_model_only": true
+            }
+          }
+        },
+        "auth": {
+          "mode": "link_machine_bearer",
+          "scope": "agent.plan.invoke",
+          "cloud_decision_ref": "sage-decision-historical:v1"
+        }
+      }
+    }
+  ],
+  "event_examples": [
+    {
+      "case_id": "EVENT-V1-ACCEPTED-01",
+      "schema_file": "agent-event-v1.schema.json",
+      "valid": true,
+      "instance": {
+        "event_version": "nereid.event/v1",
+        "event_id": "evt-neutral-001",
+        "event_type": "agent.accepted",
+        "occurred_at": "2026-12-27T10:00:01+08:00",
+        "source": {
+          "product": "nereidagent",
+          "device_id": "dev-neutral-01",
+          "edge_id": "edge-neutral-01"
+        },
+        "tenant_id": "tenant-neutral",
+        "correlation": {"mission_id": "mission-vector-001"}
+      }
+    },
+    {
+      "case_id": "EVENT-V1-STEP-FAILED-01",
+      "schema_file": "agent-event-v1.schema.json",
+      "valid": true,
+      "instance": {
+        "event_version": "nereid.event/v1",
+        "event_id": "evt-neutral-002",
+        "event_type": "mission.step.failed",
+        "occurred_at": "2026-12-27T10:01:30+08:00",
+        "source": {
+          "product": "nereidagent",
+          "device_id": "dev-neutral-01",
+          "edge_id": "edge-neutral-01"
+        },
+        "tenant_id": "tenant-neutral",
+        "correlation": {
+          "mission_id": "mission-vector-001",
+          "job_id": "job-neutral-001"
+        },
+        "mission_id": "mission-vector-001",
+        "seq": 18,
+        "state": "EXECUTING",
+        "step_id": "s2-navigation-goal",
+        "capability": "navigation.goal",
+        "canonical_hash": "d0bdd65926469bbc9077decb735f8257f490447df063d3575805b97d60d85678",
+        "risk": "write",
+        "result": null,
+        "error": {
+          "code": "NAV_GOAL_REJECTED",
+          "message": "Neutral fixture: navigation stack rejected the goal."
+        },
+        "artifact_refs": []
+      }
+    },
+    {
+      "case_id": "EVENT-V1-SAFETY-PAUSED-01",
+      "schema_file": "agent-event-v1.schema.json",
+      "valid": true,
+      "instance": {
+        "event_version": "nereid.event/v1",
+        "event_id": "evt-neutral-003",
+        "event_type": "mission.safety_paused",
+        "occurred_at": "2026-12-27T10:01:31+08:00",
+        "source": {
+          "product": "nereidagent",
+          "device_id": "dev-neutral-01",
+          "edge_id": "edge-neutral-01"
+        },
+        "tenant_id": "tenant-neutral",
+        "correlation": {"mission_id": "mission-vector-001"},
+        "mission_id": "mission-vector-001",
+        "seq": 19,
+        "state": "SAFETY_PAUSED",
+        "result": {"reason": "deterministic-stop-route"},
+        "error": null,
+        "artifact_refs": []
+      }
+    },
+    {
+      "case_id": "EVENT-V1-TERMINAL-COMPLETED-01",
+      "schema_file": "agent-event-v1.schema.json",
+      "valid": true,
+      "instance": {
+        "event_version": "nereid.event/v1",
+        "event_id": "evt-neutral-004",
+        "event_type": "mission.completed",
+        "occurred_at": "2026-12-27T10:04:00+08:00",
+        "source": {
+          "product": "nereidagent",
+          "device_id": "dev-neutral-01",
+          "edge_id": "edge-neutral-01"
+        },
+        "tenant_id": "tenant-neutral",
+        "correlation": {"mission_id": "mission-vector-001"},
+        "mission_id": "mission-vector-001",
+        "seq": 30,
+        "state": "SUCCEEDED",
+        "result": {"steps_completed": 5},
+        "error": null,
+        "artifact_refs": [
+          {
+            "artifact_id": "art-vector-001",
+            "sha256": "f17750dadde066cb458acdf31fd681bb682ef299e3b8d2826194f0db4cdbfe80",
+            "kind": "image"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "EVENT-V1-UNKNOWN-TYPE-01",
+      "schema_file": "agent-event-v1.schema.json",
+      "valid": false,
+      "expected_error_path": "event_type",
+      "instance": {
+        "event_version": "nereid.event/v1",
+        "event_id": "evt-neutral-bad-001",
+        "event_type": "mission.exploded",
+        "occurred_at": "2026-12-27T10:05:00+08:00",
+        "source": {
+          "product": "nereidagent",
+          "device_id": "dev-neutral-01",
+          "edge_id": "edge-neutral-01"
+        },
+        "tenant_id": "tenant-neutral",
+        "correlation": {}
+      }
+    }
+  ],
+  "artifact_examples": [
+    {
+      "case_id": "ARTIFACT-V1-MANIFEST-01",
+      "schema_file": "artifact-v1.schema.json",
+      "valid": true,
+      "description": "Artifact manifest with SHA-256 and resumable chunk upload metadata.",
+      "instance": {
+        "artifact_version": "nereid.artifact/v1",
+        "artifact_id": "art-vector-001",
+        "tenant_id": "tenant-neutral",
+        "device_id": "dev-neutral-media-02",
+        "edge_id": "edge-neutral-01",
+        "correlation": {
+          "mission_id": "mission-vector-001",
+          "step_id": "s3-capture-still"
+        },
+        "mission_id": "mission-vector-001",
+        "job_id": "job-neutral-001",
+        "step_id": "s3-capture-still",
+        "kind": "image",
+        "content_type": "image/jpeg",
+        "size_bytes": 12345,
+        "sha256": "f17750dadde066cb458acdf31fd681bb682ef299e3b8d2826194f0db4cdbfe80",
+        "created_at": "2026-12-27T10:02:00+08:00",
+        "retention_class": "evidence",
+        "storage": {
+          "provider": "link-blob",
+          "key": "tenants/tenant-neutral/artifacts/art-vector-001.jpg",
+          "status": "pending"
+        },
+        "upload": {
+          "upload_id": "upload-neutral-001",
+          "chunk_size": 5242880,
+          "received_chunks": [0, 1]
+        }
+      }
+    },
+    {
+      "case_id": "ARTIFACT-V1-BAD-HASH-01",
+      "schema_file": "artifact-v1.schema.json",
+      "valid": false,
+      "expected_error_path": "sha256",
+      "instance": {
+        "artifact_version": "nereid.artifact/v1",
+        "artifact_id": "art-vector-bad-001",
+        "tenant_id": "tenant-neutral",
+        "device_id": "dev-neutral-media-02",
+        "edge_id": "edge-neutral-01",
+        "correlation": {},
+        "kind": "image",
+        "content_type": "image/jpeg",
+        "size_bytes": 1,
+        "sha256": "not-a-sha256",
+        "created_at": "2026-12-27T10:02:00+08:00",
+        "retention_class": "standard",
+        "storage": {"provider": "link-blob", "key": "", "status": "pending"},
+        "upload": {"upload_id": "", "chunk_size": 0, "received_chunks": []}
+      }
+    }
+  ],
+  "audit_examples": [
+    {
+      "case_id": "AUDIT-V2-READ-QUERY-01",
+      "schema_file": "audit-event-v2.schema.json",
+      "valid": true,
+      "description": "Read-only query audit: risk read, no token, canonical hash of the battery query, exact catalog version pinned.",
+      "instance": {
+        "audit_version": 2,
+        "timestamp": "2026-12-27T10:00:05+08:00",
+        "tenant_id": "tenant-neutral",
+        "session_id": "sess-neutral-001",
+        "run_id": "run-neutral-001",
+        "work_request_id": "wr-neutral-001",
+        "work_set_id": "ws-neutral-001",
+        "job_id": "job-neutral-001",
+        "mission_id": "mission-vector-001",
+        "plan_id": "plan-vector-v2-001",
+        "step_id": "s1",
+        "device_id": "dev-neutral-01",
+        "tool": "query_device",
+        "capability": "status.battery",
+        "canonical_hash": "90ac35eb13244bb25f260cfbd030a7aff4e7c6d73100a2f9515382c38ab08e6b",
+        "risk": "read",
+        "catalog_version": "robot-capabilities/v1@1.0.0",
+        "mission_version": "mission/v1",
+        "decision_id": "",
+        "decision_version": null,
+        "token_present": false,
+        "grant_id": "",
+        "result": "ok",
+        "error_code": null,
+        "wire_reference": null,
+        "artifact_refs": []
+      }
+    },
+    {
+      "case_id": "AUDIT-V2-WRITE-WIRE-REFERENCE-01",
+      "schema_file": "audit-event-v2.schema.json",
+      "valid": true,
+      "description": "Write audit with a redacted wire_reference hash and token presence boolean; the raw token and URL secrets are absent.",
+      "instance": {
+        "audit_version": 2,
+        "timestamp": "2026-12-27T10:02:10+08:00",
+        "tenant_id": "tenant-neutral",
+        "session_id": "sess-neutral-001",
+        "run_id": "run-neutral-001",
+        "work_request_id": "wr-neutral-001",
+        "work_set_id": "ws-neutral-001",
+        "job_id": "job-neutral-001",
+        "mission_id": "mission-vector-001",
+        "plan_id": "plan-vector-v2-001",
+        "step_id": "s4-locomotion-stop",
+        "device_id": "dev-neutral-01",
+        "tool": "invoke_device",
+        "capability": "locomotion.stop",
+        "canonical_hash": "",
+        "risk": "stop",
+        "catalog_version": "robot-capabilities/v1@1.0.0",
+        "mission_version": "mission/v1",
+        "decision_id": "sage-decision-mission-1",
+        "decision_version": 1,
+        "token_present": true,
+        "grant_id": "grant-mission-neutral-001",
+        "result": "accepted",
+        "error_code": null,
+        "wire_reference": {
+          "adapter": "brand-a-adapter-v1.yaml",
+          "function": "cmd_vel",
+          "method": "PUT",
+          "rendered_sha256": "ea50a0831e2d3bf8658533087026465dc91b0089a0fb2fc1a20642c627c01fcd",
+          "redacted": true
+        },
+        "artifact_refs": []
+      }
+    },
+    {
+      "case_id": "AUDIT-V2-FORBIDDEN-SECRET-KEY-01",
+      "schema_file": "audit-event-v2.schema.json",
+      "valid": false,
+      "description": "Audit records must reject raw secret-bearing keys such as token.",
+      "instance": {
+        "audit_version": 2,
+        "timestamp": "2026-12-27T10:03:00+08:00",
+        "tenant_id": "tenant-neutral",
+        "session_id": "",
+        "run_id": "",
+        "work_request_id": "",
+        "work_set_id": "",
+        "job_id": "",
+        "mission_id": "",
+        "plan_id": "plan-vector-v2-001",
+        "step_id": "s1",
+        "device_id": "dev-neutral-01",
+        "tool": "query_device",
+        "capability": "status.battery",
+        "canonical_hash": "",
+        "risk": "read",
+        "catalog_version": "robot-capabilities/v1@1.0.0",
+        "mission_version": "",
+        "decision_id": "",
+        "decision_version": null,
+        "token_present": false,
+        "grant_id": "",
+        "result": "ok",
+        "error_code": null,
+        "wire_reference": null,
+        "artifact_refs": [],
+        "token": "raw-secret-must-never-be-stored"
+      }
+    }
+  ]
+}

@@ -1,0 +1,251 @@
+{
+  "vector_version": "capability-catalog-v1",
+  "description": "Capability catalog coordinates, neutral discovered-device fixtures, Plan envelope v1/v2 conformance examples, and two-brand adapter render vectors (00-contract.md section 14 items 1, 2 and 10). Device ids are neutral fixtures, not patrol-specific constants.",
+  "catalog_coordinates": [
+    {
+      "coordinate": "robot-capabilities/v1",
+      "version": "1.0.0",
+      "file": "robot-capabilities-v1.json"
+    },
+    {
+      "coordinate": "media-capabilities/v1",
+      "version": "1.0.0",
+      "file": "media-capabilities-v1.json"
+    }
+  ],
+  "discovered_devices": [
+    {
+      "device_id": "dev-neutral-01",
+      "device_type": "generic-mobile-base",
+      "capabilities": [
+        "status.battery",
+        "status.pose",
+        "navigation.status",
+        "locomotion.velocity",
+        "locomotion.stop",
+        "posture.set",
+        "navigation.goal",
+        "navigation.cancel",
+        "emergency_stop"
+      ]
+    },
+    {
+      "device_id": "dev-neutral-media-02",
+      "device_type": "generic-media-node",
+      "capabilities": [
+        "media.capture_still",
+        "media.record_clip",
+        "artifact.collect_logs"
+      ]
+    }
+  ],
+  "plan_examples": [
+    {
+      "case_id": "PLAN-V2-QUERY-VALID-01",
+      "schema_file": "plan-envelope.schema.json",
+      "valid": true,
+      "description": "Minimum valid Plan v2 containing a query_device read-only step.",
+      "instance": {
+        "plan_id": "plan-vector-v2-001",
+        "schema_version": 2,
+        "issued_by": "nereidpilot",
+        "capability_catalog": "robot-capabilities/v1",
+        "catalog_version": "1.0.0",
+        "sage_evaluation": {
+          "decision_id": "sage-decision-vector-1",
+          "version": 1,
+          "result": "allow",
+          "trace_ref": "trace/plan-vector-v2-001"
+        },
+        "steps": [
+          {
+            "step_id": "s1",
+            "tool": "query_device",
+            "args": {
+              "device_id": "dev-neutral-01",
+              "capability": "status.battery",
+              "args": {}
+            },
+            "read_only": true,
+            "confirmation_required": false
+          }
+        ],
+        "constraints": {
+          "max_steps": 3,
+          "deadline": "2026-12-27T10:00:00+08:00",
+          "local_model_only": true
+        }
+      }
+    },
+    {
+      "case_id": "PLAN-V2-INVOKE-READONLY-MISMATCH-01",
+      "schema_file": "plan-envelope.schema.json",
+      "valid": false,
+      "expected_error_path": "steps/0/read_only",
+      "description": "invoke_device is permanently a write: marking the step read_only must be rejected by the schema (and independently by build_plan).",
+      "instance": {
+        "plan_id": "plan-vector-v2-bad-001",
+        "schema_version": 2,
+        "issued_by": "nereidpilot",
+        "sage_evaluation": {
+          "decision_id": "sage-decision-vector-1",
+          "version": 1,
+          "result": "deny",
+          "trace_ref": "trace/plan-vector-v2-bad-001"
+        },
+        "steps": [
+          {
+            "step_id": "s1",
+            "tool": "invoke_device",
+            "args": {
+              "device_id": "dev-neutral-01",
+              "function": "locomotion.stop",
+              "args": {}
+            },
+            "read_only": true,
+            "confirmation_required": false
+          }
+        ],
+        "constraints": {
+          "max_steps": 3,
+          "deadline": "2026-12-27T10:00:00+08:00",
+          "local_model_only": true
+        }
+      }
+    },
+    {
+      "case_id": "PLAN-V2-QUERY-FLAG-MISMATCH-01",
+      "schema_file": "plan-envelope.schema.json",
+      "valid": false,
+      "expected_error_path": "steps/0/read_only",
+      "description": "query_device is permanently read-only: a model-supplied read_only=false is rejected.",
+      "instance": {
+        "plan_id": "plan-vector-v2-bad-002",
+        "schema_version": 2,
+        "issued_by": "nereidpilot",
+        "sage_evaluation": {
+          "decision_id": "sage-decision-vector-1",
+          "version": 1,
+          "result": "deny",
+          "trace_ref": "trace/plan-vector-v2-bad-002"
+        },
+        "steps": [
+          {
+            "step_id": "s1",
+            "tool": "query_device",
+            "args": {
+              "device_id": "dev-neutral-01",
+              "capability": "status.pose",
+              "args": {}
+            },
+            "read_only": false,
+            "confirmation_required": true
+          }
+        ],
+        "constraints": {
+          "max_steps": 3,
+          "deadline": "2026-12-27T10:00:00+08:00",
+          "local_model_only": true
+        }
+      }
+    },
+    {
+      "case_id": "PLAN-V2-QUERY-MISSING-CAPABILITY-01",
+      "schema_file": "plan-envelope.schema.json",
+      "valid": false,
+      "expected_error_path": "steps/0/args",
+      "description": "query_device requires device_id and capability inside args.",
+      "instance": {
+        "plan_id": "plan-vector-v2-bad-003",
+        "schema_version": 2,
+        "issued_by": "nereidpilot",
+        "sage_evaluation": {
+          "decision_id": "sage-decision-vector-1",
+          "version": 1,
+          "result": "deny",
+          "trace_ref": "trace/plan-vector-v2-bad-003"
+        },
+        "steps": [
+          {
+            "step_id": "s1",
+            "tool": "query_device",
+            "args": {"device_id": "dev-neutral-01"},
+            "read_only": true,
+            "confirmation_required": false
+          }
+        ],
+        "constraints": {
+          "max_steps": 3,
+          "deadline": "2026-12-27T10:00:00+08:00",
+          "local_model_only": true
+        }
+      }
+    },
+    {
+      "case_id": "PLAN-V1-STORED-VALID-01",
+      "schema_file": "plan-envelope-v1.schema.json",
+      "valid": true,
+      "description": "Historical stored Plan v1 fixture; it must validate against the frozen v1 schema. The same instance is expected to fail the latest v2 const schema in the contract tests.",
+      "instance": {
+        "plan_id": "plan-vector-v1-historical-001",
+        "schema_version": 1,
+        "issued_by": "nereidpilot",
+        "sage_evaluation": {
+          "decision_id": "sage-decision-historical",
+          "version": 1,
+          "result": "allow",
+          "trace_ref": "trace/plan-vector-v1-historical-001"
+        },
+        "steps": [
+          {
+            "step_id": "s1",
+            "tool": "list_devices",
+            "args": {},
+            "read_only": true,
+            "confirmation_required": false
+          }
+        ],
+        "constraints": {
+          "max_steps": 3,
+          "deadline": "2026-12-26T10:00:00Z",
+          "local_model_only": true
+        }
+      }
+    }
+  ],
+  "adapter_render_vectors": [
+    {
+      "case_id": "RENDER-TWO-BRAND-VELOCITY-01",
+      "canonical_case_id": "CH-04-unit-normalized-vendor-rendering",
+      "description": "Identical canonical velocity intent rendered into two different brand wire payloads. These are fixtures only: the adapter engine is implemented and owned by NereidAgent.",
+      "capability": "locomotion.velocity",
+      "device_id": "dev-neutral-01",
+      "canonical_params": {"vx_mps": 0.5, "vy_mps": 0, "wz_radps": 0.25},
+      "canonical": "{\"capability\":\"locomotion.velocity\",\"device_id\":\"dev-neutral-01\",\"params\":{\"vx_mps\":0.5,\"vy_mps\":0,\"wz_radps\":0.25}}",
+      "expected_sha256": "fb6333587d0f85666acbe2e0f638e5ef2768c9444b825833d5d461dfb2a276b3",
+      "renders": [
+        {
+          "brand": "brand-a",
+          "adapter": "brand-a-adapter-v1.yaml",
+          "wire": {
+            "method": "POST",
+            "path": "/v1/devices/dev-neutral-01/velocity",
+            "body": {"linear_x_mps": 0.5, "angular_z_radps": 0.25}
+          }
+        },
+        {
+          "brand": "brand-b",
+          "adapter": "brand-b-adapter-v1.yaml",
+          "wire": {
+            "topic": "/dev-neutral-01/cmd_vel",
+            "message_type": "geometry_msgs/Twist",
+            "body": {
+              "linear": {"x": 0.5, "y": 0.0},
+              "angular": {"z": 0.25}
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

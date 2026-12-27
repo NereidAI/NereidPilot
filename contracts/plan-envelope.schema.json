@@ -1,13 +1,24 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/NereidAI/NereidPilot/blob/main/contracts/plan-envelope.schema.json",
-  "title": "NereidPilot Plan envelope",
+  "title": "NereidPilot Plan envelope v2 (latest)",
+  "description": "Latest Plan envelope. schema_version 2 adds the query_device meta-tool and optional capability catalog pins. Stored schema_version 1 Plans validate against the frozen plan-envelope-v1.schema.json.",
   "type": "object",
   "required": ["plan_id", "schema_version", "issued_by", "sage_evaluation", "steps", "constraints"],
   "properties": {
     "plan_id": { "type": "string", "minLength": 1 },
-    "schema_version": { "type": "integer", "const": 1 },
+    "schema_version": { "type": "integer", "const": 2 },
     "issued_by": { "type": "string", "const": "nereidpilot" },
+    "capability_catalog": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+/v[0-9]+$",
+      "description": "Optional pinned capability catalog major coordinate for the Plan steps, e.g. robot-capabilities/v1."
+    },
+    "catalog_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "Optional exact capability catalog file SemVer, e.g. 1.0.0. Audit records carry the same full version."
+    },
     "sage_evaluation": {
       "type": "object",
       "required": ["decision_id", "version", "result", "trace_ref"],
@@ -25,12 +36,57 @@
         "type": "object",
         "required": ["step_id", "tool", "args", "read_only", "confirmation_required"],
         "properties": {
-          "step_id": { "type": "string" },
-          "tool": { "type": "string", "enum": ["describe_fleet", "list_devices", "get_device_functions", "invoke_device"] },
+          "step_id": { "type": "string", "minLength": 1 },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "describe_fleet",
+              "list_devices",
+              "get_device_functions",
+              "query_device",
+              "invoke_device"
+            ]
+          },
           "args": { "type": "object" },
           "read_only": { "type": "boolean" },
           "confirmation_required": { "type": "boolean" }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "type": "object",
+              "required": ["tool"],
+              "properties": { "tool": { "const": "query_device" } }
+            },
+            "then": {
+              "properties": {
+                "read_only": { "const": true },
+                "confirmation_required": { "const": false },
+                "args": {
+                  "type": "object",
+                  "required": ["device_id", "capability"],
+                  "properties": {
+                    "device_id": { "type": "string", "minLength": 1 },
+                    "capability": { "type": "string", "minLength": 1 },
+                    "args": { "type": "object" }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "type": "object",
+              "required": ["tool"],
+              "properties": { "tool": { "const": "invoke_device" } }
+            },
+            "then": {
+              "properties": {
+                "read_only": { "const": false }
+              }
+            }
+          }
+        ]
       }
     },
     "constraints": {

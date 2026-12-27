@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/NereidAI/NereidPilot/blob/main/contracts/capabilities/artifact-v1.schema.json",
+  "title": "NereidPilot artifact manifest v1",
+  "description": "Artifact manifest shared by Pilot, Link and Agent (00-contract.md section 9). Bytes never enter the event envelope; the producer computes SHA-256 and upload completion verifies it. Audit stores id/hash/kind/size/storage reference only, never signed URLs with credentials.",
+  "type": "object",
+  "required": [
+    "artifact_version",
+    "artifact_id",
+    "tenant_id",
+    "device_id",
+    "edge_id",
+    "correlation",
+    "kind",
+    "content_type",
+    "size_bytes",
+    "sha256",
+    "created_at",
+    "retention_class",
+    "storage",
+    "upload"
+  ],
+  "properties": {
+    "artifact_version": { "type": "string", "const": "nereid.artifact/v1" },
+    "artifact_id": { "type": "string", "minLength": 1 },
+    "tenant_id": { "type": "string", "minLength": 1 },
+    "device_id": { "type": "string", "minLength": 1 },
+    "edge_id": { "type": "string", "minLength": 1 },
+    "correlation": { "type": "object" },
+    "mission_id": { "type": "string" },
+    "job_id": { "type": "string" },
+    "step_id": { "type": "string" },
+    "kind": {
+      "type": "string",
+      "enum": ["image", "video", "audio", "log", "rosbag", "report", "other"]
+    },
+    "content_type": { "type": "string", "minLength": 1 },
+    "size_bytes": { "type": "integer", "minimum": 0 },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "created_at": { "type": "string", "format": "date-time" },
+    "retention_class": {
+      "type": "string",
+      "enum": ["standard", "evidence", "ephemeral"]
+    },
+    "storage": {
+      "type": "object",
+      "required": ["provider", "key", "status"],
+      "properties": {
+        "provider": { "type": "string", "minLength": 1 },
+        "key": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "uploading", "available", "failed"]
+        }
+      }
+    },
+    "upload": {
+      "type": "object",
+      "required": ["upload_id", "chunk_size", "received_chunks"],
+      "properties": {
+        "upload_id": { "type": "string" },
+        "chunk_size": { "type": "integer", "minimum": 0 },
+        "received_chunks": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

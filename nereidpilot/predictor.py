@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from .catalogue import load_catalogue
+from .catalogue import load_catalogue, normalize_tool_arguments
 from .plan import step_for
 
 if TYPE_CHECKING:
@@ -119,6 +119,7 @@ class PredictorClient:
                 return None
             if not isinstance(args, dict):
                 return None
+            args = normalize_tool_arguments(str(function["name"]), args)
             steps.append(step_for(str(function["name"]), args, index))
         if devices and any(
             step.tool == "invoke_device"
@@ -140,6 +141,7 @@ def _tools_payload() -> list[dict[str, object]]:
                 "parameters": {
                     "type": "object",
                     "properties": tool.parameters,
+                    "required": list(tool.required),
                     "additionalProperties": False,
                 },
             },
