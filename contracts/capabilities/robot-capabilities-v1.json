@@ -1,0 +1,137 @@
+{
+  "catalog_kind": "nereid.capability_catalog",
+  "coordinate": "robot-capabilities/v1",
+  "version": "1.0.0",
+  "title": "Standard mobile-robot capabilities v1",
+  "description": "Cross-brand safety envelope for generic mobile robots. Read capabilities are invoked through query_device; write/stop capabilities through invoke_device. Adapters, device profiles and Sage rules may narrow these ranges but never widen them. Angular velocity uses the wz_radps parameter in radians/second; rotations-per-second or degrees-per-second parameter names are forbidden. emergency_stop is discovery/audit-only and must never appear in a Plan or Mission step.",
+  "units": {
+    "distance": "m",
+    "linear_velocity": "m/s",
+    "angular_velocity": "rad/s",
+    "angle": "rad",
+    "coordinate_convention": "REP-103 right-handed: x forward, y left, z up; positive yaw counter-clockwise",
+    "angle_canonical_range": "(-pi, pi]"
+  },
+  "capabilities": [
+    {
+      "id": "status.battery",
+      "class": "read",
+      "tool": "query_device",
+      "callable": true,
+      "description": "Battery state of charge.",
+      "params": {},
+      "response": {
+        "type": "object",
+        "required": ["level_pct", "charging"],
+        "properties": {
+          "level_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+          "charging": { "type": "boolean" }
+        }
+      }
+    },
+    {
+      "id": "status.pose",
+      "class": "read",
+      "tool": "query_device",
+      "callable": true,
+      "description": "Current robot pose in the requested frame.",
+      "params": {},
+      "response": {
+        "type": "object",
+        "required": ["x_m", "y_m", "theta_rad", "frame"],
+        "properties": {
+          "x_m": { "type": "number" },
+          "y_m": { "type": "number" },
+          "theta_rad": { "type": "number", "description": "Canonicalized to (-pi, pi]." },
+          "frame": { "type": "string", "enum": ["map", "odom"] }
+        }
+      }
+    },
+    {
+      "id": "navigation.status",
+      "class": "read",
+      "tool": "query_device",
+      "callable": true,
+      "description": "Current navigation goal state. The state field uses the canonical six-value goal state vocabulary.",
+      "params": {},
+      "response": {
+        "type": "object",
+        "required": ["goal_id", "state", "progress_pct"],
+        "properties": {
+          "goal_id": { "type": "string" },
+          "state": {
+            "type": "string",
+            "enum": ["idle", "accepted", "executing", "succeeded", "failed", "canceled"]
+          },
+          "progress_pct": { "type": "number", "minimum": 0, "maximum": 100 }
+        }
+      }
+    },
+    {
+      "id": "locomotion.velocity",
+      "class": "write",
+      "tool": "invoke_device",
+      "callable": true,
+      "description": "Direct velocity setpoint. Differential-drive adapters reject unsupported vy_mps. Angular velocity parameter is wz_radps (radians/second), never a rotations/second or degrees/second name.",
+      "params": {
+        "vx_mps": { "type": "number", "required": true, "minimum": -2, "maximum": 2, "unit": "m/s" },
+        "vy_mps": { "type": "number", "required": false, "default": 0, "minimum": -2, "maximum": 2, "unit": "m/s" },
+        "wz_radps": { "type": "number", "required": true, "minimum": -3.141592653589793, "maximum": 3.141592653589793, "unit": "rad/s" }
+      }
+    },
+    {
+      "id": "locomotion.stop",
+      "class": "stop",
+      "tool": "invoke_device",
+      "callable": true,
+      "description": "Immediate deterministic stop of locomotion; no parameters.",
+      "params": {}
+    },
+    {
+      "id": "posture.set",
+      "class": "write",
+      "tool": "invoke_device",
+      "callable": true,
+      "description": "Set the robot body posture for robots that support it.",
+      "params": {
+        "posture": { "type": "string", "required": true, "enum": ["stand", "lie", "sit"] }
+      }
+    },
+    {
+      "id": "navigation.goal",
+      "class": "write",
+      "tool": "invoke_device",
+      "callable": true,
+      "description": "Submit a navigation goal in metres/radians REP-103 coordinates. theta_rad is normalized to (-pi, pi] before hashing.",
+      "params": {
+        "x_m": { "type": "number", "required": true, "unit": "m" },
+        "y_m": { "type": "number", "required": true, "unit": "m" },
+        "theta_rad": { "type": "number", "required": false, "default": 0, "unit": "rad", "normalize_angle": true },
+        "frame": { "type": "string", "required": false, "default": "map", "enum": ["map", "odom"] },
+        "goal_id": { "type": "string", "required": false }
+      }
+    },
+    {
+      "id": "navigation.cancel",
+      "class": "write",
+      "tool": "invoke_device",
+      "callable": true,
+      "description": "Cancel a navigation goal. With no goal_id the active goal is canceled.",
+      "params": {
+        "goal_id": { "type": "string", "required": false }
+      }
+    },
+    {
+      "id": "emergency_stop",
+      "class": "safety",
+      "tool": null,
+      "callable": false,
+      "discovery": true,
+      "audit_only": true,
+      "forbidden_in_plan_steps": true,
+      "forbidden_in_mission_steps": true,
+      "description": "Safety capability for device discovery and audit parity only. It is never callable through query_device or invoke_device and must not appear as a Plan or Mission step. It remains exclusively on the deterministic Agent emergency route, independent of the model, cloud connectivity and Sage availability.",
+      "params": {}
+    }
+  ]
+}

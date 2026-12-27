@@ -1,0 +1,72 @@
+{
+  "catalog_kind": "nereid.capability_catalog",
+  "coordinate": "media-capabilities/v1",
+  "version": "1.0.0",
+  "title": "Generic media and artifact capabilities v1",
+  "description": "Device-neutral artifact-producing capabilities. These are generic platform capabilities, not a patrol-specific feature. A device that lacks one of these capabilities omits it from its discovered capability set; a Mission requiring an unsupported capability is rejected before dispatch or marked unassignable by Fleet.",
+  "capabilities": [
+    {
+      "id": "media.capture_still",
+      "class": "media",
+      "tool": "invoke_device",
+      "callable": true,
+      "description": "Capture one still image and register it as an artifact.",
+      "params": {
+        "sensor_id": { "type": "string", "required": false },
+        "resolution": { "type": "string", "required": false, "description": "Device-specific resolution token, e.g. 1920x1080." },
+        "format": { "type": "string", "required": false, "enum": ["jpeg", "png"] },
+        "artifact_alias": { "type": "string", "required": false }
+      },
+      "response": {
+        "type": "object",
+        "required": ["artifact_id", "sha256", "content_type"],
+        "properties": {
+          "artifact_id": { "type": "string" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "content_type": { "type": "string" }
+        }
+      }
+    },
+    {
+      "id": "media.record_clip",
+      "class": "media",
+      "tool": "invoke_device",
+      "callable": true,
+      "description": "Record a bounded video/audio clip and register it as an artifact.",
+      "params": {
+        "duration_s": { "type": "number", "required": true, "minimum": 1, "maximum": 300, "unit": "s" },
+        "sensor_id": { "type": "string", "required": false },
+        "include_audio": { "type": "boolean", "required": false, "default": false },
+        "artifact_alias": { "type": "string", "required": false }
+      },
+      "response": {
+        "type": "object",
+        "required": ["artifact_id"],
+        "properties": {
+          "artifact_id": { "type": "string" }
+        }
+      }
+    },
+    {
+      "id": "artifact.collect_logs",
+      "class": "maintenance",
+      "tool": "invoke_device",
+      "callable": true,
+      "description": "Collect device logs as one or more artifact manifests.",
+      "params": {
+        "since": { "type": "string", "required": false, "format": "date-time" },
+        "types": { "type": "array", "required": false, "items": { "type": "string" } }
+      },
+      "response": {
+        "type": "object",
+        "required": ["artifacts"],
+        "properties": {
+          "artifacts": {
+            "type": "array",
+            "items": { "type": "object" }
+          }
+        }
+      }
+    }
+  ]
+}

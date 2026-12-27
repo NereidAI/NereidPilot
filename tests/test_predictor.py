@@ -9,6 +9,12 @@ from nereidpilot.planner import create_plan
 from nereidpilot.predictor import PredictorClient
 from nereidpilot.sage import FakeSageClient
 
+NEUTRAL_DEVICE = {
+    "id": "dev-neutral-01",
+    "name": "Neutral robot",
+    "capabilities": ["status.battery", "locomotion.stop"],
+}
+
 
 def _client(handler: object) -> PredictorClient:
     predictor = Predictor(predictor_id="p1", base_url="http://model.test", model="m1")
@@ -31,7 +37,7 @@ def _tool_calls_response() -> httpx.Response:
                             {
                                 "function": {
                                     "name": "invoke_device",
-                                    "arguments": '{"device_id": "pump-1", "function": "start"}',
+                                    "arguments": '{"device_id": "dev-neutral-01", "function": "locomotion.stop", "args": {}}',
                                 }
                             }
                         ]
@@ -43,7 +49,9 @@ def _tool_calls_response() -> httpx.Response:
 
 
 def test_predictor_tool_calls_become_steps() -> None:
-    steps = _client(lambda request: _tool_calls_response()).draft_steps("start the pump")
+    steps = _client(lambda request: _tool_calls_response()).draft_steps(
+        "stop the neutral robot", devices=[NEUTRAL_DEVICE]
+    )
     assert steps is not None
     assert steps[0].tool == "invoke_device"
     assert steps[0].read_only is False
@@ -79,10 +87,11 @@ def test_predictor_http_error_falls_back() -> None:
 
 def test_create_plan_uses_predictor_and_still_gates() -> None:
     plan = create_plan(
-        "start the pump",
+        "stop the neutral robot",
         FakeSageClient(),
         [Predictor(predictor_id="p1", base_url="http://model.test", model="m1")],
         _client(lambda request: _tool_calls_response()),
+        devices=[NEUTRAL_DEVICE],
     )
     assert plan.steps[0].tool == "invoke_device"
     assert plan.sage_evaluation["result"] == "confirm_required"

@@ -1,0 +1,45 @@
+{
+  "vector_version": "state-mapping/v1",
+  "description": "Canonical navigation goal state mapping between the shared contract, NereidRobot GoalStatus values and NereidFleet JobState values (00-contract.md section 4.4). Unknown or intermediate canceling states that do not map to a Fleet transition are recorded as telemetry/events but must not force an illegal Job transition.",
+  "canonical_states": ["idle", "accepted", "executing", "succeeded", "failed", "canceled"],
+  "mappings": [
+    {
+      "canonical": "idle",
+      "robot_goal_statuses": [],
+      "fleet_job_states": [],
+      "note": "No active goal."
+    },
+    {
+      "canonical": "accepted",
+      "robot_goal_statuses": ["accepted"],
+      "fleet_job_states": ["DISPATCHED"],
+      "note": "Goal accepted by the robot stack; execution not yet started."
+    },
+    {
+      "canonical": "executing",
+      "robot_goal_statuses": ["executing"],
+      "fleet_job_states": ["RUNNING"],
+      "note": "Goal is executing."
+    },
+    {
+      "canonical": "succeeded",
+      "robot_goal_statuses": ["succeeded"],
+      "fleet_job_states": ["SUCCEEDED"],
+      "note": "Terminal success."
+    },
+    {
+      "canonical": "failed",
+      "robot_goal_statuses": ["aborted", "rejected"],
+      "fleet_job_states": ["FAILED", "TIMEOUT"],
+      "note": "Robot abort/reject and Fleet failure/timeout collapse to canonical failed."
+    },
+    {
+      "canonical": "canceled",
+      "robot_goal_statuses": ["canceled", "canceling"],
+      "fleet_job_states": ["CANCELED"],
+      "note": "Canceling is an intermediate robot state mapped to the canceled canonical vocabulary; it must not force an illegal Fleet transition before terminal cancellation."
+    }
+  ],
+  "unmapped_state_rule": "Unknown states and intermediate states without a Fleet transition are recorded as telemetry/events only; they never force an illegal Job transition.",
+  "neutral_fixture_note": "All device and goal identifiers in the vector files are neutral test fixtures; no patrol-specific constant is normative."
+}

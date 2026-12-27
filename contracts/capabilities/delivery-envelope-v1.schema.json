@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/NereidAI/NereidPilot/blob/main/contracts/capabilities/delivery-envelope-v1.schema.json",
+  "title": "NereidPilot cloud-to-edge delivery envelope v1",
+  "description": "Versioned operation payload delivered through NereidLink operation invoke (00-contract.md section 7). New agent.mission deliveries carry the Mission object directly as payload with NO nested {\"plan\": ...} wrapper. The nested plan wrapper exists only as the documented legacy compatibility mode for agent.plan.",
+  "type": "object",
+  "required": [
+    "delivery_version",
+    "message_id",
+    "idempotency_key",
+    "issued_at",
+    "expires_at",
+    "tenant_id",
+    "gateway_id",
+    "device_id",
+    "operation",
+    "correlation",
+    "payload_type",
+    "payload_version",
+    "payload",
+    "auth"
+  ],
+  "properties": {
+    "delivery_version": { "type": "string", "const": "nereid.delivery/v1" },
+    "message_id": { "type": "string", "minLength": 1 },
+    "idempotency_key": { "type": "string", "minLength": 1 },
+    "issued_at": { "type": "string", "format": "date-time" },
+    "expires_at": { "type": "string", "format": "date-time" },
+    "tenant_id": { "type": "string", "minLength": 1 },
+    "gateway_id": { "type": "string", "minLength": 1 },
+    "device_id": { "type": "string", "minLength": 1 },
+    "operation": {
+      "type": "string",
+      "enum": ["agent.plan", "agent.mission", "agent.event", "artifact.upload"]
+    },
+    "correlation": {
+      "type": "object",
+      "properties": {
+        "session_id": { "type": "string" },
+        "run_id": { "type": "string" },
+        "work_request_id": { "type": "string" },
+        "work_set_id": { "type": "string" },
+        "job_id": { "type": "string" },
+        "mission_id": { "type": "string" },
+        "plan_id": { "type": "string" }
+      }
+    },
+    "payload_type": { "type": "string", "minLength": 1 },
+    "payload_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "payload": { "type": "object" },
+    "auth": {
+      "type": "object",
+      "required": ["mode", "scope", "cloud_decision_ref"],
+      "properties": {
+        "mode": { "type": "string", "const": "link_machine_bearer" },
+        "scope": { "type": "string", "minLength": 1 },
+        "cloud_decision_ref": { "type": "string" }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "required": ["operation"],
+        "properties": { "operation": { "const": "agent.mission" } }
+      },
+      "then": {
+        "properties": {
+          "payload_type": { "const": "agent.mission/v1" },
+          "payload": { "$ref": "mission-v1.schema.json" },
+          "auth": {
+            "properties": { "scope": { "const": "agent.mission.invoke" } },
+            "required": ["scope"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "required": ["operation"],
+        "properties": { "operation": { "const": "agent.plan" } }
+      },
+      "then": {
+        "properties": {
+          "payload_type": { "const": "agent.plan/v1" },
+          "auth": {
+            "properties": { "scope": { "const": "agent.plan.invoke" } },
+            "required": ["scope"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "required": ["operation"],
+        "properties": { "operation": { "const": "agent.event" } }
+      },
+      "then": {
+        "properties": {
+          "auth": {
+            "properties": { "scope": { "const": "agent.event.write" } },
+            "required": ["scope"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "required": ["operation"],
+        "properties": { "operation": { "const": "artifact.upload" } }
+      },
+      "then": {
+        "properties": {
+          "auth": {
+            "properties": { "scope": { "const": "artifact.write" } },
+            "required": ["scope"]
+          }
+        }
+      }
+    }
+  ]
+}

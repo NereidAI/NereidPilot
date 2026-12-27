@@ -1,11 +1,13 @@
 {
-  "version": 1,
+  "version": 2,
+  "schema": "nereid.meta-tools/v2",
   "tools": [
     {
       "name": "describe_fleet",
       "read_only": true,
       "description": "Describe the fleet: device counts by type and location.",
-      "parameters": {}
+      "parameters": {},
+      "required": []
     },
     {
       "name": "list_devices",
@@ -14,7 +16,8 @@
       "parameters": {
         "device_type": { "type": "string" },
         "location": { "type": "string" }
-      }
+      },
+      "required": []
     },
     {
       "name": "get_device_functions",
@@ -22,17 +25,31 @@
       "description": "Get functions for a device.",
       "parameters": {
         "device_id": { "type": "string" }
-      }
+      },
+      "required": ["device_id"]
+    },
+    {
+      "name": "query_device",
+      "read_only": true,
+      "description": "Read a standard capability value from a device. Read-only capability query: never requires a confirmation token or Sage gate. The capability id must come from the pinned versioned capability catalog, e.g. status.battery or navigation.status.",
+      "parameters": {
+        "device_id": { "type": "string", "description": "Canonical device id from Fleet/Link discovery or an explicit test fixture." },
+        "capability": { "type": "string", "description": "Standard read capability id from the versioned capability catalog." },
+        "args": { "type": "object", "description": "Capability query arguments; an empty object when the capability takes none." }
+      },
+      "required": ["device_id", "capability"]
     },
     {
       "name": "invoke_device",
       "read_only": false,
-      "description": "Invoke a device function. Physical write: requires confirmation token and local Sage re-evaluation.",
+      "description": "Invoke a write, stop, media or maintenance capability, or a legacy raw command. Physical actuation: confirmation policy is derived from the versioned capability catalog or the legacy write default, and the edge re-evaluates Sage locally. v2 wire calls use the args object; the v1 inner params alias is normalized for accepted legacy calls.",
       "parameters": {
-        "device_id": { "type": "string" },
-        "function": { "type": "string" },
-        "params": { "type": "object" }
-      }
+        "device_id": { "type": "string", "description": "Canonical device id from Fleet/Link discovery or an explicit test fixture." },
+        "function": { "type": "string", "description": "Standard write/stop/media capability id, e.g. navigation.goal or locomotion.stop; legacy raw function names remain accepted only on the compatibility path." },
+        "args": { "type": "object", "description": "Canonical capability parameters in SI units, e.g. wz_radps for angular velocity in radians/second." },
+        "confirm_token": { "type": "string", "description": "One-time interactive confirmation token; absent for policy-authorized Mission steps." }
+      },
+      "required": ["device_id", "function"]
     }
   ]
 }

@@ -10,17 +10,32 @@ but never dispatched. ``GET /`` serves the v0.0.1 test UI.
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 from typing import Annotated
+from uuid import uuid4
 
 import httpx
 import yaml
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
 
-from .audit import AuditRecord
+from .agent_models import (
+    TERMINAL_RUN_STATUSES,
+    AgentSession,
+    OutboxRecord,
+    RunCancelRequest,
+    RunCreateRequest,
+    RunRecord,
+    SessionCreateRequest,
+    WebhookCreateRequest,
+    WebhookRecord,
+    new_id,
+    now_iso,
+)
+from .audit import AuditRecord, build_audit_event
 from .auth import (
     SESSION_COOKIE,
     Identity,
@@ -31,13 +46,22 @@ from .auth import (
     sign_session,
     verify_ticket,
 )
+from .capabilities import canonical_json
 from .config import load_predictors
 from .dispatch import HttpLinkDispatcher, MockLinkDispatcher
+from .fleet import FakeFleetClient, HttpFleetClient
+from .grounding import GroundingError, GroundingService, ground_step
 from .plan import Plan
 from .planner import create_plan
 from .predictor import PredictorClient
+from .report import report_artifacts
 from .sage import FakeSageClient, HttpSageClient
-from .store import MemoryStore, PlanStore, PostgresStore
+from .store import (
+    IdempotencyConflictError,
+    MemoryStore,
+    PostgresStore,
+    Store,
+)
 
 app = FastAPI(
     title="NereidPilot",
@@ -69,8 +93,24 @@ def _build_dispatcher() -> MockLinkDispatcher | HttpLinkDispatcher:
     return MockLinkDispatcher()
 
 
+def _build_fleet_client() -> FakeFleetClient | HttpFleetClient:
+    """HTTP Fleet client when FLEET_BASE_URL is set; safe fake otherwise."""
+    base_url = os.environ.get("FLEET_BASE_URL", "").strip()
+    if base_url:
+        return HttpFleetClient(
+            base_url,
+            os.environ.get(
+                "FLEET_TENANT_ID",
+                os.environ.get("LINK_TENANT", "default"),
+            ),
+            os.environ.get("FLEET_SERVICE_TOKEN", ""),
+        )
+    return FakeFleetClient()
+
+
 sage_client = _build_sage_client()
 dispatcher = _build_dispatcher()
+fleet_client = _build_fleet_client()
 sso = load_config()
 SESSION_SECRET = os.environ.get("PILOT_SESSION_SECRET", "dev-only-change-me")
 
@@ -92,13 +132,57 @@ def current_identity(request: Request) -> Identity:
     return identity
 
 
-def _build_store() -> PlanStore:
+def _build_store() -> Store:
     """PostgreSQL when DATABASE_URL is set; memory otherwise (tests/dev)."""
     url = os.environ.get("DATABASE_URL")
     return PostgresStore(url) if url else MemoryStore()
 
 
-store: PlanStore = _build_store()
+store: Store = _build_store()
+
+_CORRELATION_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+
+
+def _resolve_correlation_id(request: Request, explicit: str | None = None) -> str:
+    """Honor a valid inbound correlation header/body, else generate one."""
+    candidate = request.headers.get("X-Correlation-Id", "").strip()
+    if not candidate and explicit:
+        candidate = explicit.strip()
+    if candidate and _CORRELATION_RE.match(candidate):
+        return candidate
+    return str(uuid4())
+
+
+def _canonical_hash(payload: object) -> str:
+    import hashlib
+
+    return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
+
+
+def _run_event_payload(
+    run: RunRecord,
+    event_type: str,
+    *,
+    extra: dict[str, object] | None = None,
+) -> dict[str, object]:
+    event_id = new_id("evt")
+    timestamp = now_iso()
+    payload: dict[str, object] = {
+        "event_version": "nereid.event/v1",
+        "event_id": event_id,
+        "event_type": event_type,
+        "occurred_at": timestamp,
+        "source": {"product": "nereidpilot", "device_id": "", "edge_id": ""},
+        "tenant_id": run.tenant_id,
+        "application_id": run.application_id,
+        "correlation": run.correlation(),
+        "result": None,
+        "error": None,
+        "artifact_refs": [],
+    }
+    if extra:
+        payload.update(extra)
+    return payload
 
 
 class IntentRequest(BaseModel):
@@ -249,9 +333,14 @@ def logout() -> RedirectResponse:
 
 @app.post("/plans", response_model=PlanResponse)
 def create_plan_endpoint(
-    request: IntentRequest, identity: Annotated[Identity, Depends(current_identity)]
+    payload: IntentRequest,
+    request: Request,
+    response: Response,
+    identity: Annotated[Identity, Depends(current_identity)],
 ) -> PlanResponse:
     """Create a Plan, evaluate it with Sage, dispatch only if allowed."""
+    correlation_id = _resolve_correlation_id(request)
+    response.headers["X-Correlation-Id"] = correlation_id
     predictors = load_predictors()
     if not predictors:
         # Fall back to the predictor saved in Settings (per user).
@@ -270,26 +359,28 @@ def create_plan_endpoint(
                 )
             ]
     predictor_client = PredictorClient(predictors[0]) if predictors else None
-    devices: list[dict[str, str]] | None = None
-    if os.environ.get("LINK_BASE_URL") and os.environ.get("LINK_TENANT"):
-        devices = dispatcher.fetch_device_ids()
+    discovery = GroundingService(fleet=fleet_client, link=dispatcher).discover()
     plan = create_plan(
-        request.intent,
+        payload.intent,
         sage_client,
         predictors,
         predictor_client,
-        confirmation_token=request.confirmation_token,
-        devices=devices,
+        confirmation_token=payload.confirmation_token,
+        discovery=discovery,
     )
     evaluation = plan.sage_evaluation
     result = evaluation["result"]
     dispatched = False
     dispatch_status: str | None = None
+    legacy_wrapper_used = False
     if result == "allow":
         gateway = os.environ.get("LINK_GATEWAY_ID", "").strip()
         if gateway:
             # Whole-gateway operation invoke: Link requires a human
             # operator principal; a machine service token is rejected.
+            # This legacy /plans path keeps the documented {"plan": ...}
+            # compatibility wrapper and records legacy_plan_wrapper.
+            legacy_wrapper_used = True
             invoked = dispatcher.invoke_operation(
                 gateway,
                 "agent.plan",
@@ -301,17 +392,87 @@ def create_plan_endpoint(
             outcome = dispatcher.dispatch(plan)
             dispatch_status = outcome.status
         dispatched = True
-    store.save_plan(plan, request.intent, dispatched)
+    store.save_plan(plan, payload.intent, dispatched)
     store.save_audit(
         AuditRecord(
             plan_id=plan.plan_id,
             decision_id=str(evaluation["decision_id"]),
             decision_version=int(str(evaluation["version"])),
             device_id=_first_device_id(plan),
-            confirmation_token_present=bool(request.confirmation_token),
+            confirmation_token_present=bool(payload.confirmation_token),
             result="dispatched" if dispatched else f"held:{result}",
         )
     )
+    correlation = {
+        "plan_id": plan.plan_id,
+        "correlation_id": correlation_id,
+    }
+    plan_catalog_version = (
+        f"{plan.capability_catalog}@{plan.catalog_version}"
+        if plan.capability_catalog and plan.catalog_version
+        else ""
+    )
+    plan_risk = "write" if any(not step.read_only for step in plan.steps) else "read"
+    audit_result = (
+        "dispatched"
+        if dispatched
+        else ("planned" if result == "allow" else f"held:{result}")
+    )
+    store.save_audit_event(
+        build_audit_event(
+            correlation=correlation,
+            tenant_id="default",
+            plan_id=plan.plan_id,
+            tool="plan",
+            capability="",
+            risk=plan_risk,
+            catalog_version=plan_catalog_version,
+            decision_id=str(evaluation["decision_id"]),
+            decision_version=int(str(evaluation["version"])),
+            token_present=bool(payload.confirmation_token),
+            result=audit_result,
+        )
+    )
+    for plan_step in plan.steps:
+        try:
+            grounded = ground_step(plan_step, discovery)
+        except GroundingError:
+            continue
+        store.save_audit_event(
+            build_audit_event(
+                correlation=correlation,
+                tenant_id="default",
+                plan_id=plan.plan_id,
+                step_id=plan_step.step_id,
+                device_id=grounded.device_id,
+                tool=plan_step.tool,
+                capability=grounded.capability,
+                canonical_hash=grounded.canonical_hash,
+                risk=grounded.risk or "read",
+                catalog_version=grounded.catalog_version,
+                decision_id=str(evaluation["decision_id"]),
+                decision_version=int(str(evaluation["version"])),
+                token_present=bool(payload.confirmation_token),
+                result=audit_result,
+            )
+        )
+    if legacy_wrapper_used:
+        store.save_audit_event(
+            build_audit_event(
+                correlation=correlation,
+                tenant_id="default",
+                plan_id=plan.plan_id,
+                device_id=_first_device_id(plan) or "",
+                tool="agent.plan",
+                capability="",
+                risk=plan_risk,
+                catalog_version=plan_catalog_version,
+                decision_id=str(evaluation["decision_id"]),
+                decision_version=int(str(evaluation["version"])),
+                token_present=bool(payload.confirmation_token),
+                result="legacy_plan_wrapper",
+            )
+        )
     return PlanResponse(plan=plan, dispatched=dispatched, dispatch_status=dispatch_status)
 
 
@@ -428,6 +589,298 @@ def list_audit(identity: Annotated[Identity, Depends(current_identity)]) -> list
         }
         for record in store.list_audit()
     ]
+
+
+def _run_response(run: RunRecord) -> dict[str, object]:
+    """Serialize one run with generic step/tool-call/artifact collections."""
+    body = run.to_dict()
+    body["steps"] = [step.to_dict() for step in store.list_run_steps(run.run_id)]
+    body["tool_calls"] = [
+        call.to_dict() for call in store.list_tool_calls(run.run_id)
+    ]
+    body["artifacts"] = report_artifacts(run.report)
+    return body
+
+
+@app.post("/api/v1/agent/sessions", status_code=status.HTTP_201_CREATED)
+def create_agent_session(
+    payload: SessionCreateRequest,
+    request: Request,
+    response: Response,
+    identity: Annotated[Identity, Depends(current_identity)],
+) -> dict[str, object]:
+    """Create a durable application session with a stable correlation id."""
+    correlation_id = _resolve_correlation_id(request, payload.correlation_id)
+    timestamp = now_iso()
+    session = AgentSession(
+        session_id=new_id("sess"),
+        application_id=payload.application_id,
+        tenant_id=payload.tenant_id,
+        correlation_id=correlation_id,
+        metadata=dict(payload.metadata),
+        created_by=identity.sub,
+        created_at=timestamp,
+        updated_at=timestamp,
+    )
+    store.create_session(session)
+    response.headers["X-Correlation-Id"] = correlation_id
+    body = session.to_dict()
+    body["correlation_id"] = correlation_id
+    return body
+
+
+@app.post("/api/v1/agent/sessions/{session_id}/runs")
+def create_agent_run(
+    session_id: str,
+    payload: RunCreateRequest,
+    request: Request,
+    response: Response,
+    identity: Annotated[Identity, Depends(current_identity)],
+) -> dict[str, object]:
+    """Accept natural-language input or a structured work request idempotently."""
+    del identity
+    session = store.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    application_id = payload.application_id or session.application_id
+    if application_id != session.application_id:
+        raise HTTPException(
+            status_code=400,
+            detail="application_id does not match session application_id",
+        )
+    input_text = (payload.input or "").strip()
+    if not input_text and not payload.work_request:
+        raise HTTPException(
+            status_code=400, detail="input or work_request is required"
+        )
+    correlation_id = _resolve_correlation_id(request, payload.correlation_id)
+    work_request = dict(payload.work_request or {})
+    constraints = dict(payload.constraints)
+    existing_constraints = work_request.get("constraints")
+    if isinstance(existing_constraints, dict):
+        constraints = {**existing_constraints, **constraints}
+    raw_token = constraints.pop("confirmation_token", None)
+    if not raw_token:
+        raw_token = work_request.pop("confirmation_token", None)
+    else:
+        work_request.pop("confirmation_token", None)
+    token_present = bool(raw_token or constraints.get("confirmation_token_present"))
+    constraints.pop("confirmation_token", None)
+    if token_present:
+        constraints["confirmation_token_present"] = True
+    if constraints:
+        work_request["constraints"] = constraints
+    # Sanitized fingerprint/hash: raw secrets are never persisted or echoed.
+    fingerprint = {
+        "session_id": session.session_id,
+        "application_id": application_id,
+        "input": input_text,
+        "work_request": work_request,
+        "constraints": constraints,
+    }
+    request_hash = _canonical_hash(fingerprint)
+    run_id = new_id("run")
+    correlation_map = {
+        "session_id": session.session_id,
+        "run_id": run_id,
+        "work_request_id": str(work_request.get("work_request_id") or ""),
+        "work_set_id": str(work_request.get("work_set_id") or ""),
+        "job_id": str(work_request.get("job_id") or ""),
+        "mission_id": str(work_request.get("mission_id") or ""),
+        "plan_id": "",
+        "correlation_id": correlation_id,
+    }
+    work_request["correlation"] = correlation_map
+    timestamp = now_iso()
+    run = RunRecord(
+        run_id=run_id,
+        session_id=session.session_id,
+        application_id=application_id,
+        tenant_id=session.tenant_id,
+        idempotency_key=payload.idempotency_key or "",
+        request_hash=request_hash,
+        correlation_id=correlation_id,
+        trigger_kind="api",
+        status="queued",
+        input_text=input_text,
+        work_request=work_request,
+        constraints=constraints,
+        normalized_input={
+            "input": input_text,
+            "work_request": work_request,
+            "constraints": constraints,
+            "correlation": correlation_map,
+        },
+        created_at=timestamp,
+        updated_at=timestamp,
+    )
+    event_id = new_id("evt")
+    outbox = OutboxRecord(
+        aggregate_type="run",
+        aggregate_id=run_id,
+        event_type="run.queued",
+        payload={
+            "event_version": "nereid.event/v1",
+            "event_id": event_id,
+            "event_type": "run.queued",
+            "occurred_at": timestamp,
+            "source": {"product": "nereidpilot", "device_id": "", "edge_id": ""},
+            "tenant_id": run.tenant_id,
+            "application_id": run.application_id,
+            "correlation": run.correlation(),
+            "result": None,
+            "error": None,
+            "artifact_refs": [],
+        },
+        idempotency_key=f"event:{run_id}:run.queued:{event_id}",
+        created_at=timestamp,
+        next_attempt_at=timestamp,
+    )
+    audit = build_audit_event(
+        correlation=run.correlation(),
+        tenant_id=run.tenant_id,
+        run_id=run_id,
+        risk="read",
+        result="run.queued",
+        timestamp=timestamp,
+    )
+    try:
+        stored, created = store.create_run_idempotent(run, [outbox], [audit])
+    except IdempotencyConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    response.headers["X-Correlation-Id"] = stored.correlation_id or correlation_id
+    response.status_code = (
+        status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    )
+    return _run_response(stored)
+
+
+@app.get("/api/v1/agent/runs/{run_id}")
+def get_agent_run(
+    run_id: str,
+    response: Response,
+    identity: Annotated[Identity, Depends(current_identity)],
+) -> dict[str, object]:
+    """Return durable run status, steps, tool calls, report and artifacts."""
+    del identity
+    run = store.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="run not found")
+    store.save_audit_event(
+        build_audit_event(
+            correlation=run.correlation(),
+            tenant_id=run.tenant_id,
+            run_id=run.run_id,
+            plan_id=run.plan_id,
+            risk="read",
+            result="run.read",
+        )
+    )
+    response.headers["X-Correlation-Id"] = run.correlation_id
+    return _run_response(run)
+
+
+@app.get("/api/v1/agent/runs/{run_id}/events")
+def get_agent_run_events(
+    run_id: str,
+    response: Response,
+    identity: Annotated[Identity, Depends(current_identity)],
+) -> dict[str, object]:
+    """Return ordered run outbox events (always an array, never null)."""
+    del identity
+    run = store.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="run not found")
+    store.save_audit_event(
+        build_audit_event(
+            correlation=run.correlation(),
+            tenant_id=run.tenant_id,
+            run_id=run.run_id,
+            plan_id=run.plan_id,
+            risk="read",
+            result="events.read",
+        )
+    )
+    events = [event.to_dict() for event in store.list_run_events(run_id)]
+    response.headers["X-Correlation-Id"] = run.correlation_id
+    return {"run_id": run_id, "events": events}
+
+
+@app.post("/api/v1/agent/runs/{run_id}/cancel")
+def cancel_agent_run(
+    run_id: str,
+    response: Response,
+    identity: Annotated[Identity, Depends(current_identity)],
+    payload: RunCancelRequest | None = None,
+) -> dict[str, object]:
+    """Request cooperative cancellation; the worker records the transition."""
+    del identity
+    run = store.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="run not found")
+    response.headers["X-Correlation-Id"] = run.correlation_id
+    if run.status in TERMINAL_RUN_STATUSES and not run.cancel_requested:
+        return _run_response(run)
+    reason = payload.reason if payload is not None else ""
+    timestamp = now_iso()
+    event = OutboxRecord(
+        aggregate_type="run",
+        aggregate_id=run_id,
+        event_type="run.cancel.requested",
+        payload=_run_event_payload(
+            run, "run.cancel.requested", extra={"reason": reason}
+        ),
+        idempotency_key=f"cancel:{run_id}:{uuid4().hex}",
+        created_at=timestamp,
+        next_attempt_at=timestamp,
+    )
+    audit = build_audit_event(
+        correlation=run.correlation(),
+        tenant_id=run.tenant_id,
+        run_id=run_id,
+        plan_id=run.plan_id,
+        risk="write",
+        result="cancel_requested",
+        timestamp=timestamp,
+    )
+    updated = store.request_run_cancel(run_id, event, audit)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="run not found")
+    return _run_response(updated)
+
+
+@app.post(
+    "/api/v1/agent/applications/{app_id}/webhooks",
+    status_code=status.HTTP_201_CREATED,
+)
+def register_application_webhook(
+    app_id: str,
+    payload: WebhookCreateRequest,
+    request: Request,
+    response: Response,
+    identity: Annotated[Identity, Depends(current_identity)],
+) -> dict[str, object]:
+    """Register an application webhook URL and event filter (no secrets)."""
+    del identity
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(payload.url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise HTTPException(status_code=400, detail="webhook url must be http(s)")
+    timestamp = now_iso()
+    webhook = WebhookRecord(
+        webhook_id=new_id("wh"),
+        application_id=app_id,
+        url=payload.url,
+        events=list(payload.events),
+        description=payload.description,
+        active=True,
+        created_at=timestamp,
+        updated_at=timestamp,
+    )
+    stored = store.save_webhook(webhook)
+    response.headers["X-Correlation-Id"] = _resolve_correlation_id(request)
+    return stored.to_dict()
 
 
 @app.get("/")

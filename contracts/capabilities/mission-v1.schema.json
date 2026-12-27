@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/NereidAI/NereidPilot/blob/main/contracts/capabilities/mission-v1.schema.json",
+  "title": "NereidPilot Mission package v1",
+  "description": "Durable, action-level, edge-executable Mission package (00-contract.md section 6). A Mission is not a cloud workflow engine. risk:safety and the emergency_stop capability are forbidden in Mission steps; emergency_stop remains on the deterministic Agent emergency route only.",
+  "type": "object",
+  "required": [
+    "mission_schema_version",
+    "mission_id",
+    "tenant_id",
+    "device_id",
+    "issued_by",
+    "work_authority",
+    "issued_at",
+    "deadline",
+    "correlation",
+    "authorization",
+    "budget",
+    "policy",
+    "steps"
+  ],
+  "properties": {
+    "mission_schema_version": { "type": "string", "const": "mission/v1" },
+    "mission_id": { "type": "string", "minLength": 1 },
+    "tenant_id": { "type": "string", "minLength": 1 },
+    "device_id": { "type": "string", "minLength": 1 },
+    "issued_by": { "type": "string", "enum": ["nereidpilot", "nereidfleet"] },
+    "work_authority": {
+      "type": "object",
+      "required": ["product", "job_id", "assignment_id"],
+      "properties": {
+        "product": { "type": "string", "const": "nereidfleet" },
+        "job_id": { "type": "string", "minLength": 1 },
+        "assignment_id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "issued_at": { "type": "string", "format": "date-time" },
+    "deadline": { "type": "string", "format": "date-time" },
+    "correlation": { "$ref": "#/$defs/correlation" },
+    "authorization": {
+      "type": "object",
+      "required": ["mode", "decision_id", "decision_version", "result", "trace_ref", "grant_id"],
+      "properties": {
+        "mode": { "type": "string", "const": "mission_envelope" },
+        "decision_id": { "type": "string" },
+        "decision_version": { "type": "integer", "minimum": 0 },
+        "result": { "type": "string", "enum": ["allow", "deny", "confirm_required"] },
+        "trace_ref": { "type": "string" },
+        "grant_id": { "type": "string", "description": "Mission grant or signature key id." }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["max_capability_calls", "max_duration_s"],
+      "properties": {
+        "max_capability_calls": { "type": "integer", "minimum": 1 },
+        "max_duration_s": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "required": ["offline_execution", "on_step_failure", "retry", "allow_skip"],
+      "properties": {
+        "offline_execution": { "type": "boolean" },
+        "on_step_failure": { "type": "string", "enum": ["safe_pause", "abort"] },
+        "retry": { "$ref": "#/$defs/retry" },
+        "allow_skip": { "type": "boolean" }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/step" }
+    }
+  },
+  "not": {
+    "type": "object",
+    "required": ["steps"],
+    "properties": {
+      "steps": {
+        "type": "array",
+        "contains": {
+          "type": "object",
+          "required": ["capability"],
+          "properties": {
+            "capability": { "const": "emergency_stop" }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "correlation": {
+      "type": "object",
+      "properties": {
+        "session_id": { "type": "string" },
+        "run_id": { "type": "string" },
+        "work_request_id": { "type": "string" },
+        "work_set_id": { "type": "string" },
+        "job_id": { "type": "string" },
+        "mission_id": { "type": "string" },
+        "plan_id": { "type": "string" }
+      }
+    },
+    "retry": {
+      "type": "object",
+      "required": ["max_attempts", "backoff_s"],
+      "properties": {
+        "max_attempts": { "type": "integer", "minimum": 0 },
+        "backoff_s": { "type": "number", "minimum": 0 }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "step_id",
+        "capability",
+        "risk",
+        "params",
+        "timeout_s",
+        "retry",
+        "on_failure",
+        "artifacts"
+      ],
+      "properties": {
+        "step_id": { "type": "string", "minLength": 1 },
+        "capability": { "type": "string", "minLength": 1 },
+        "risk": {
+          "type": "string",
+          "enum": ["read", "write", "stop", "media", "maintenance"],
+          "description": "safety is intentionally absent: safety capabilities are forbidden as Mission steps."
+        },
+        "params": { "type": "object" },
+        "timeout_s": { "type": "integer", "minimum": 1 },
+        "retry": { "$ref": "#/$defs/retry" },
+        "on_failure": { "type": "string", "enum": ["safe_pause", "abort", "continue"] },
+        "artifacts": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

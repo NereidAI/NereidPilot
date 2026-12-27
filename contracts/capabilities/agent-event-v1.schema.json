@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/NereidAI/NereidPilot/blob/main/contracts/capabilities/agent-event-v1.schema.json",
+  "title": "NereidAgent event envelope v1",
+  "description": "Edge event envelope persisted to the Agent outbox before acknowledged transport (00-contract.md section 8). Sequence numbers are monotonic per Mission/Agent and replay must be idempotent.",
+  "type": "object",
+  "required": [
+    "event_version",
+    "event_id",
+    "event_type",
+    "occurred_at",
+    "source",
+    "tenant_id",
+    "correlation"
+  ],
+  "properties": {
+    "event_version": { "type": "string", "const": "nereid.event/v1" },
+    "event_id": { "type": "string", "minLength": 1 },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "agent.accepted",
+        "agent.rejected",
+        "mission.accepted",
+        "mission.persisted",
+        "mission.started",
+        "mission.step.started",
+        "mission.step.succeeded",
+        "mission.step.failed",
+        "mission.step.retrying",
+        "mission.step.skipped",
+        "mission.safety_paused",
+        "mission.completed",
+        "mission.partial",
+        "mission.failed",
+        "mission.canceled",
+        "mission.expired",
+        "audit.record",
+        "artifact.available",
+        "artifact.upload_failed"
+      ]
+    },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "source": {
+      "type": "object",
+      "required": ["product", "device_id", "edge_id"],
+      "properties": {
+        "product": { "type": "string", "enum": ["nereidagent", "nereidpilot"] },
+        "device_id": { "type": "string" },
+        "edge_id": { "type": "string" }
+      }
+    },
+    "tenant_id": { "type": "string", "minLength": 1 },
+    "correlation": { "type": "object" },
+    "mission_id": { "type": "string" },
+    "seq": { "type": "integer", "minimum": 0 },
+    "state": { "type": "string" },
+    "step_id": { "type": "string" },
+    "capability": { "type": "string" },
+    "canonical_hash": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{64})?$"
+    },
+    "risk": {
+      "type": "string",
+      "enum": ["read", "write", "stop", "media", "maintenance"]
+    },
+    "result": {
+      "type": ["object", "null"]
+    },
+    "error": {
+      "type": ["object", "null"],
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    },
+    "artifact_refs": {
+      "type": "array",
+      "items": { "type": "object" }
+    }
+  }
+}
