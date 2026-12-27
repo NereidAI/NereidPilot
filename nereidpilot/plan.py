@@ -51,6 +51,8 @@ class Plan(BaseModel):
     plan_id: str
     schema_version: Literal[1, 2] = 2
     issued_by: Literal["nereidpilot"] = "nereidpilot"
+    capability_catalog: str | None = None
+    catalog_version: str | None = None
     sage_evaluation: dict[str, object]
     steps: list[PlanStep] = Field(min_length=1)
     constraints: Constraints
@@ -101,19 +103,25 @@ def build_plan(
     endpoint_class: Literal["cloud", "local"] = "cloud",
     max_steps: int = 3,
     plan_id: str | None = None,
+    capability_catalog: str | None = None,
+    catalog_version: str | None = None,
 ) -> Plan:
     """Assemble and validate a Plan envelope.
 
-    Raises ``ValueError`` if the envelope violates the contract schema
-    or if a step's ``read_only`` flag disagrees with the catalogue —
-    the model never gets to redefine what counts as a write.
+    Raises ``ValueError`` if the envelope violates the contract schema,
+    if a step's ``read_only`` flag disagrees with the catalogue, or if a
+    capability step violates the typed capability catalog. Device grounding
+    against live discovery is enforced by the planner/worker path; the
+    envelope builder still validates capability, risk and flags fail-closed.
     """
-    catalogue = load_catalogue()
+    from .grounding import GroundingError, ground_step
+
+    del intent
     for step in steps:
-        if step.read_only != catalogue[step.tool].read_only:
-            raise ValueError(f"step {step.step_id}: read_only disagrees with catalogue for {step.tool}")
-        if not step.read_only and not step.confirmation_required:
-            raise ValueError(f"step {step.step_id}: write step requires confirmation_required")
+        try:
+            ground_step(step, discovery=None, require_discovery=False)
+        except GroundingError as exc:
+            raise ValueError(str(exc)) from exc
 
     deadline = datetime.now(UTC) + timedelta(hours=1)
     plan = Plan(
@@ -121,6 +129,8 @@ def build_plan(
         sage_evaluation=evaluation.as_dict(),
         steps=steps,
         constraints=Constraints(max_steps=max_steps, deadline=deadline.isoformat()),
+        capability_catalog=capability_catalog,
+        catalog_version=catalog_version,
         model=(
             {"predictor_id": predictor_id, "endpoint_class": endpoint_class}
             if predictor_id
@@ -131,11 +141,13 @@ def build_plan(
     return plan
 
 
-def step_for(tool: str, args: dict[str, object], index: int) -> PlanStep:
+def step_for(
+    tool: str, args: dict[str, object], index: int, step_id: str | None = None
+) -> PlanStep:
     """Build one step, deriving ``read_only`` from the catalogue."""
     read_only = load_catalogue()[tool].read_only
     return PlanStep(
-        step_id=f"step-{index}",
+        step_id=step_id or f"step-{index}",
         tool=tool,
         args=args,
         read_only=read_only,

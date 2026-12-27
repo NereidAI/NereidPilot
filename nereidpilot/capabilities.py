@@ -229,6 +229,49 @@ def find_capability(
     raise UnknownCapabilityError(f"unknown capability: {capability_id}")
 
 
+def all_capabilities(
+    catalogs: dict[str, CapabilityCatalog] | None = None,
+) -> dict[str, Capability]:
+    """Return every capability across loaded catalogs keyed by id."""
+    loaded = catalogs or load_standard_catalogs()
+    return {
+        identifier: capability
+        for catalog in loaded.values()
+        for identifier, capability in catalog.capabilities.items()
+    }
+
+
+def combined_catalog_version(capability: Capability) -> str:
+    """Render exact ``coordinate@version`` used in audit/Sage records."""
+    return f"{capability.catalog_coordinate}@{capability.catalog_version}"
+
+
+def capability_summary_text(catalogs: dict[str, CapabilityCatalog] | None = None) -> str:
+    """Render the capability registry for predictor system prompts.
+
+    This is the single source of capability metadata shown to the model:
+    risk class, tool, units/enums and bounds come from the versioned JSON
+    catalog, never from free-text model output.
+    """
+    lines: list[str] = []
+    for identifier, capability in sorted(all_capabilities(catalogs).items()):
+        if not capability.callable or capability.forbidden_in_steps:
+            continue
+        params = ", ".join(
+            f"{name}:{spec.type}"
+            + ("*" if spec.required else "")
+            + (f"[{spec.minimum}..{spec.maximum}]" if spec.minimum is not None else "")
+            + (f" unit={spec.unit}" if spec.unit else "")
+            + (f" enum={list(spec.enum)}" if spec.enum is not None else "")
+            for name, spec in sorted(capability.parameters.items())
+        )
+        lines.append(
+            f"- {identifier} tool={capability.tool} risk={capability.risk_class} "
+            f"params={{ {params} }}"
+        )
+    return "\n".join(lines)
+
+
 def normalize_angle(theta_rad: float) -> float:
     """Wrap a radian angle into the canonical range ``(-pi, pi]``.
 

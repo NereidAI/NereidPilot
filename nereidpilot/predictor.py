@@ -1,13 +1,14 @@
 # Copyright (C) 2026 NereidAI
 # SPDX-License-Identifier: Apache-2.0
-
 """Predictor-driven planning over an OpenAI-compatible endpoint.
 
 The model only ever proposes meta-tool calls; ``read_only`` and
 ``confirmation_required`` are derived from the catalogue by
-``step_for()``, so a model can never redefine what counts as a write.
-Any transport or parse failure falls back to the deterministic draft
-in ``planner.draft_steps`` — a model outage must not block planning.
+``step_for()``, and every device-scoped step is grounded against fresh
+discovery and the versioned capability catalog with the same validator
+used by the planner. Any transport, parse or grounding failure falls back
+to the deterministic grounded draft in ``planner`` — a model outage must
+not block planning and a model can never fabricate devices/capabilities.
 """
 
 from __future__ import annotations
@@ -17,7 +18,14 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from .capabilities import capability_summary_text
 from .catalogue import load_catalogue, normalize_tool_arguments
+from .grounding import (
+    Discovery,
+    GroundingError,
+    discovery_from_device_list,
+    ground_steps,
+)
 from .plan import step_for
 
 if TYPE_CHECKING:
@@ -65,27 +73,32 @@ class PredictorClient:
         }
 
     def draft_steps(
-        self, intent: str, devices: list[dict[str, str]] | None = None
+        self,
+        intent: str,
+        devices: list[dict[str, object]] | None = None,
+        discovery: Discovery | None = None,
     ) -> list[PlanStep] | None:
-        """Ask the model for tool calls; ``None`` means fall back.
-
-        ``devices`` is the fresh Link device list; when given, the
-        model must pick ``device_id`` from it, and any
-        ``invoke_device`` step naming an unknown id falls back.
-        """
+        """Ask the model for tool calls; ``None`` means fall back."""
+        active_discovery = discovery or discovery_from_device_list(devices)
         system_prompt = (
-            "Plan intents with meta-tool calls only. Return all "
-            "required tool calls in one response. For writes, call "
-            "list_devices AND invoke_device together (invoke_device "
-            "needs device_id and function filled from the intent)."
+            "Plan intents with the five meta-tool calls only. Return all "
+            "required tool calls in one response. Read capabilities use "
+            "query_device; write/stop/media capabilities use invoke_device. "
+            "Every device_id, capability and parameter must come from the "
+            "discovered devices and the versioned capability catalog. "
+            "Never invent a device id or capability.\n"
+            "Capability catalog (single source of truth):\n"
+            f"{capability_summary_text()}"
         )
-        if devices:
+        if active_discovery.devices:
             listing = ", ".join(
-                f"{d['id']} ({d.get('name', '')})" for d in devices
+                f"{item.device_id} ({item.name}; capabilities: "
+                f"{','.join(item.capabilities) or 'none'})"
+                for item in active_discovery.devices.values()
             )
             system_prompt += (
-                f" Known devices (fresh from Link): {listing}. "
-                "Choose device_id only from this list."
+                f"\nKnown discovered devices: {listing}. "
+                "Choose device_id only from this list and only for advertised capabilities."
             )
         try:
             response = self._client.post(
@@ -121,11 +134,9 @@ class PredictorClient:
                 return None
             args = normalize_tool_arguments(str(function["name"]), args)
             steps.append(step_for(str(function["name"]), args, index))
-        if devices and any(
-            step.tool == "invoke_device"
-            and step.args.get("device_id") not in {d["id"] for d in devices}
-            for step in steps
-        ):
+        try:
+            ground_steps(steps, active_discovery)
+        except GroundingError:
             return None
         return steps or None
 
